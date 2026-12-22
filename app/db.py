@@ -282,6 +282,20 @@ CREATE TABLE IF NOT EXISTS notify_tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_alert ON notify_tasks(alert_id, id);
 CREATE INDEX IF NOT EXISTS idx_tasks_due ON notify_tasks(status, next_attempt_at);
+
+/* ACK 记录（M3）：家属与社区各自一条，先到先得，不允许覆盖 */
+CREATE TABLE IF NOT EXISTS alert_acks (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_id  INTEGER NOT NULL REFERENCES alerts(id),
+  user_id   INTEGER NOT NULL,
+  user_name TEXT,
+  role      TEXT NOT NULL,
+  audience  TEXT NOT NULL CHECK (audience IN ('family','community')),
+  acked_at  TEXT NOT NULL,            -- UTC ISO8601
+  note      TEXT,
+  UNIQUE (alert_id, audience)
+);
+CREATE INDEX IF NOT EXISTS idx_acks_alert ON alert_acks(alert_id, id);
 """
 
 # 老表补列（SQLite 不支持 IF NOT EXISTS 的 ADD COLUMN）
@@ -292,6 +306,14 @@ MIGRATIONS = [
     ("alerts", "last_call_at", "TEXT"),
     ("users", "verified", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "verified_at", "TEXT"),
+    # M3：确认收到（ACK）与超时待升级、结案结果
+    ("alerts", "ack_at", "TEXT"),
+    ("alerts", "ack_by", "INTEGER"),
+    ("alerts", "ack_by_name", "TEXT"),
+    ("alerts", "ack_by_role", "TEXT"),
+    ("alerts", "escalation_state", "TEXT"),
+    ("alerts", "escalated_at", "TEXT"),
+    ("alerts", "close_result", "TEXT"),
 ]
 
 

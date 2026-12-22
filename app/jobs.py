@@ -68,11 +68,22 @@ def scan_sos():
     for a in rows:
         age = _seconds_since(a["raised_at"])
         if age >= SOS_ESCALATE_1 and not a["escalated"] and a["status"] == "pending":
-            service.escalate_alert(a["id"], "已超过 %d 秒无人接单，自动通知社区值班与家属" % SOS_ESCALATE_1)
+            service.escalate_alert(a["id"], "已超过 %d 秒无人接单，进入待升级状态（仅系统标记，不表示已联系到任何人）" % SOS_ESCALATE_1)
         if age >= SOS_ESCALATE_2:
             has2 = db.q1("SELECT id FROM alert_events WHERE alert_id=? AND text LIKE '%转 120%'", (a["id"],))
             if not has2:
                 service.add_event(a["id"], "已超过 3 分钟未到场，系统建议立即转 120", "系统")
+
+
+def scan_ack_timeouts():
+    """超过时限没人点「确认收到」→ 待升级标记（不虚报已通知到人）。"""
+    try:
+        ids = service.scan_ack_timeouts()
+        for i in ids:
+            print("[escalation] 工单 #%s 超过 %d 秒无人确认，进入待升级状态" %
+                  (i, service.ACK_TIMEOUT_SEC), flush=True)
+    except Exception as ex:
+        print("[escalation] ACK 超时扫描失败：%s" % ex, flush=True)
 
 
 def scan_escalation():
@@ -179,6 +190,7 @@ def _loop():
             notify_tasks.process_due()
             scan_meds()
             scan_sos()
+            scan_ack_timeouts()
             scan_escalation()
             scan_inactivity()
             scan_heartbeat()

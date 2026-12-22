@@ -606,6 +606,94 @@ def get_alert(alert_id):
     return db.q1("SELECT * FROM alerts WHERE id=?", (alert_id,))
 
 
+# ---------------- ACK（确认收到）与超时待升级（M3） ----------------
+
+ACK_TIMEOUT_SEC = 120
+ESC_TIMEOUT_UNACKED = "timeout_unacked"
+
+
+def alert_acks(alert_id):
+    return db.q("SELECT id,alert_id,user_id,user_name,role,audience,acked_at,note"
+                " FROM alert_acks WHERE alert_id=? ORDER BY id", (alert_id,))
+
+
+def ack_alert(alert_id, user, note=""):
+    """确认收到（ACK）。它不等于接单、不等于到场、更不等于老人安全。
+
+    家属与社区各自一条（UNIQUE(alert_id,audience)），先到先得、不允许覆盖；
+    同一受众重复提交返回 already=True 且原记录不变。
+    """
+    import sqlite3
+    import timefmt
+    role = user.get("role") or ""
+    if role not in ("family", "community", "admin"):
+        return {"ok": False, "code": 403, "error": "当前角色不能确认告警"}
+    audience = "family" if role == "family" else "community"
+    note = (note or "").strip()[:80]
+    now_iso = timefmt.utc_now_iso()
+    with db.conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        a = c.execute("SELECT * FROM alerts WHERE id=?", (alert_id,)).fetchone()
+        if not a:
+            return {"ok": False, "code": 404, "error": "工单不存在"}
+        if a["status"] == "closed":
+            return {"ok": False, "code": 400, "error": "工单已结案，不能再确认收到"}
+        cur = c.execute("SELECT * FROM alert_acks WHERE alert_id=? AND audience=?",
+                        (alert_id, audience)).fetchone()
+        if cur is not None:
+            return {"ok": True, "already": True, "ack": dict(cur),
+                    "error": "该受众已经确认过，保留第一次记录"}
+        try:
+            cur2 = c.execute(
+                "INSERT INTO alert_acks(alert_id,user_id,user_name,role,audience,acked_at,note)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (alert_id, user["id"], user.get("name") or "", role, audience, now_iso, note))
+            new_id = int(cur2.lastrowid)
+        except sqlite3.IntegrityError:
+            row = c.execute("SELECT * FROM alert_acks WHERE alert_id=? AND audience=?",
+                            (alert_id, audience)).fetchone()
+            return {"ok": True, "already": True, "ack": dict(row) if row else None,
+                    "error": "并发提交，保留先到的那条记录"}
+        c.execute("UPDATE alerts SET ack_at=?, ack_by=?, ack_by_name=?, ack_by_role=?"
+                  " WHERE id=? AND ack_at IS NULL",
+                  (now_iso, user["id"], user.get("name") or "", role, alert_id))
+        c.execute("INSERT INTO alert_events(alert_id,at,actor,text) VALUES(?,?,?,?)",
+                  (alert_id, db.now(), user.get("name") or role,
+                   "%s 确认收到告警（%s）" % (user.get("name") or role,
+                                           "家属" if audience == "family" else "社区")))
+        row = c.execute("SELECT * FROM alert_acks WHERE id=?", (new_id,)).fetchone()
+    return {"ok": True, "already": False, "ack": dict(row) if row else None}
+
+
+def scan_ack_timeouts():
+    """超时无人确认收到的 SOS：只把 escalation_state 标成待升级，不宣称通知了任何人。"""
+    import timefmt
+    rows = db.q("SELECT id,raised_at FROM alerts WHERE level='sos'"
+                " AND status IN ('pending','accepted','arrived') AND ack_at IS NULL"
+                " AND (escalation_state IS NULL OR escalation_state='')")
+    out = []
+    for a in rows:
+        try:
+            age = (db.now_dt() - datetime.strptime(a["raised_at"], "%Y-%m-%d %H:%M:%S")).total_seconds()
+        except Exception:
+            continue
+        if age < ACK_TIMEOUT_SEC:
+            continue
+        with db.conn() as c:
+            cur = c.execute(
+                "UPDATE alerts SET escalation_state=?, escalated_at=?"
+                " WHERE id=? AND ack_at IS NULL"
+                " AND (escalation_state IS NULL OR escalation_state='')",
+                (ESC_TIMEOUT_UNACKED, timefmt.utc_now_iso(), a["id"]))
+            if cur.rowcount:
+                c.execute("INSERT INTO alert_events(alert_id,at,actor,text) VALUES(?,?,?,?)",
+                          (a["id"], db.now(), "系统",
+                           "超过 %d 秒无人确认收到，进入待升级状态（仅系统标记，尚未联系到任何人）"
+                           % ACK_TIMEOUT_SEC))
+                out.append(a["id"])
+    return out
+
+
 def accept_alert(alert_id, user):
     a = get_alert(alert_id)
     if not a:
@@ -632,15 +720,20 @@ def arrive_alert(alert_id, user):
     return {"ok": True}
 
 
-def close_alert(alert_id, user, note="已确认安全"):
+def close_alert(alert_id, user, note=""):
+    """结案必须写明结果；"有人点了结案" 不等于 "老人安全"。"""
+    note = (note or "").strip()[:120]
+    if len(note) < 2:
+        return {"ok": False, "error": "结案必须填写结果（例如：家属已到现场 / 已联系社区）"}
     a = get_alert(alert_id)
     if not a:
         return {"ok": False, "error": "工单不存在"}
     if a["status"] == "closed":
         return {"ok": False, "error": "工单已结案"}
-    db.ex("UPDATE alerts SET status='closed', closed_at=? WHERE id=?", (db.now(), alert_id))
+    db.ex("UPDATE alerts SET status='closed', closed_at=?, close_result=? WHERE id=?",
+          (db.now(), note, alert_id))
     add_event(alert_id, "%s 结案：%s" % (user["name"], note), user["name"])
-    return {"ok": True}
+    return {"ok": True, "close_result": note}
 
 
 def reopen_alert(alert_id, user, note="重新打开"):

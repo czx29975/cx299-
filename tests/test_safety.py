@@ -11,7 +11,10 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _util as U          # noqa: E402
+from datetime import timedelta  # noqa: E402
+
 import db                  # noqa: E402
+import jobs                # noqa: E402
 import notify_tasks        # noqa: E402
 import service             # noqa: E402
 import sms                 # noqa: E402
@@ -190,6 +193,167 @@ class SafetyFlow(unittest.TestCase):
                           " VALUES(?,?,?,?, 'pending',0,2,?,?,?)",
                           (aid, self.eid, "family", "inapp", dup_key,
                            "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"))
+
+    # ================= M3：ACK 与升级 =================
+
+    def test_20_ack_family_and_community_recorded(self):
+        eid, fam = self.new_elder("E1", "13900000021")
+        st, js = fam.post("/api/sos", {"reason": "测试：ACK 记录"})
+        aid = js["alert_id"]
+
+        st, js = fam.post("/api/alerts/%d/ack" % aid, {"note": "家属已看到"})
+        self.assertEqual(st, 200, js)
+        self.assertFalse(js["already"])
+        ack = js["ack"]
+        self.assertEqual(ack["audience"], "family")
+        self.assertEqual(ack["role"], "family")
+        self.assertEqual(ack["user_id"], fam.user["id"])
+        self.assertTrue(ack["acked_at"].endswith("Z") and len(ack["acked_at"]) == 20)
+
+        st, js = self.community.post("/api/alerts/%d/ack" % aid, {"note": "社区值守已看到"})
+        self.assertEqual(st, 200, js)
+        self.assertFalse(js["already"])
+        self.assertEqual(js["ack"]["audience"], "community")
+
+        st, js = fam.get("/api/alerts/%d" % aid)
+        a = js["alert"]
+        self.assertEqual(len(a["acks"]), 2)
+        self.assertEqual([x["audience"] for x in a["acks"]], ["family", "community"])
+        # ACK 不是接单：工单状态仍是 pending，没有 accepted_at
+        self.assertEqual(a["status"], "pending")
+        self.assertIsNone(a["accepted_at"])
+        self.assertTrue(a["ack_at"])
+        self.assertEqual(a["ack_by_role"], "family")
+        self.__class__.ack_aid = aid
+
+    def test_21_duplicate_ack_does_not_overwrite(self):
+        aid = self.ack_aid
+        fam = Client().login("13900000021")
+        first = db.q1("SELECT * FROM alert_acks WHERE alert_id=? AND audience='family'", (aid,))
+        st, js = fam.post("/api/alerts/%d/ack" % aid, {"note": "又点了一次"})
+        self.assertEqual(st, 200)
+        self.assertTrue(js["already"])
+        row = db.q1("SELECT * FROM alert_acks WHERE alert_id=? AND audience='family'", (aid,))
+        self.assertEqual(row["id"], first["id"])
+        self.assertEqual(row["acked_at"], first["acked_at"])
+        self.assertEqual(row["user_id"], first["user_id"])
+        self.assertEqual(row["note"], first["note"])
+
+        # 同一老人的第二个家属账号再点，也不能覆盖第一个人
+        eid = first_elder = db.q1("SELECT elder_id FROM alerts WHERE id=?", (aid,))["elder_id"]
+        st, js = self.community.post("/api/users", {"role": "family", "name": "第二家属",
+                                                    "phone": "13900000022", "password": PWD,
+                                                    "elder_id": eid})
+        self.assertEqual(st, 200, js)
+        fam2 = Client().login("13900000022")
+        st, js = fam2.post("/api/alerts/%d/ack" % aid, {"note": "我是第二个人"})
+        self.assertEqual(st, 200)
+        self.assertTrue(js["already"])
+        rows = db.q("SELECT * FROM alert_acks WHERE alert_id=? AND audience='family'", (aid,))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["user_id"], first["user_id"])
+
+    def test_22_concurrent_ack_only_one_wins(self):
+        eid, fam = self.new_elder("E2", "13900000024")
+        st, js = fam.post("/api/sos", {"reason": "测试：并发 ACK"})
+        aid = js["alert_id"]
+        st, js = self.community.post("/api/users", {"role": "community", "name": "第二社区",
+                                                    "phone": "13900000023", "password": PWD})
+        self.assertEqual(st, 200, js)
+        c2 = Client().login("13900000023")
+
+        results = []
+        barrier = threading.Barrier(2)
+
+        def ack(client):
+            barrier.wait()
+            results.append(client.post("/api/alerts/%d/ack" % aid, {"note": "并发"}))
+
+        ts = [threading.Thread(target=ack, args=(c,)) for c in (self.community, c2)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(len(results), 2)
+        self.assertTrue(all(st == 200 for st, _ in results), results)
+        outs = [js for _, js in results]
+        self.assertEqual(len([o for o in outs if not o["already"]]), 1, outs)
+        rows = db.q("SELECT * FROM alert_acks WHERE alert_id=? AND audience='community'", (aid,))
+        self.assertEqual(len(rows), 1)
+
+    def test_23_close_requires_result_and_ack_after_close_rejected(self):
+        eid, fam = self.new_elder("E3", "13900000025")
+        st, js = fam.post("/api/sos", {"reason": "测试：结案"})
+        aid = js["alert_id"]
+
+        st, js = fam.post("/api/alerts/%d/close" % aid, {})
+        self.assertEqual(st, 400, js)
+        st, js = fam.post("/api/alerts/%d/close" % aid, {"result": "   "})
+        self.assertEqual(st, 400, js)
+        self.assertEqual(db.q1("SELECT status FROM alerts WHERE id=?", (aid,))["status"], "pending")
+
+        st, js = fam.post("/api/alerts/%d/close" % aid, {"result": "家属已到现场，老人无外伤，陪同观察"})
+        self.assertEqual(st, 200, js)
+        st, js = fam.get("/api/alerts/%d" % aid)
+        a = js["alert"]
+        self.assertEqual(a["status"], "closed")
+        self.assertTrue(a["closed_at"])
+        self.assertIn("家属已到现场", a["close_result"])
+
+        # 已结案再 ACK：拒绝，且不产生 ACK 行
+        st, js = fam.post("/api/alerts/%d/ack" % aid, {"note": "迟到的确认"})
+        self.assertEqual(st, 400, js)
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alert_acks WHERE alert_id=?", (aid,))["n"], 0)
+        # 已结案再结案：拒绝
+        st, js = fam.post("/api/alerts/%d/close" % aid, {"result": "重复结案"})
+        self.assertEqual(st, 400, js)
+
+    def test_24_ack_timeout_marks_pending_upgrade_without_claiming_notified(self):
+        eid, fam = self.new_elder("E4", "13900000026")
+        st, js = fam.post("/api/sos", {"reason": "测试：超时"})
+        aid = js["alert_id"]
+        old = (db.now_dt() - timedelta(seconds=300)).strftime("%Y-%m-%d %H:%M:%S")
+        db.ex("UPDATE alerts SET raised_at=? WHERE id=?", (old, aid))
+
+        jobs.scan_ack_timeouts()
+        a = db.q1("SELECT * FROM alerts WHERE id=?", (aid,))
+        self.assertEqual(a["escalation_state"], "timeout_unacked")
+        self.assertTrue(a["escalated_at"] and a["escalated_at"].endswith("Z"))
+        self.assertEqual(a["status"], "pending")        # 没有因为超时变成已处理
+        self.assertIsNone(a["ack_at"])
+        evs = " | ".join(e["text"] for e in db.q("SELECT text FROM alert_events WHERE alert_id=?", (aid,)))
+        self.assertIn("待升级", evs)
+        self.assertIn("尚未联系到任何人", evs)
+        self.assertNotIn("已通知到", evs)
+        self.assertNotIn("已联系到人", evs)
+        # 重复扫描不重复写事件
+        n1 = db.q1("SELECT COUNT(*) n FROM alert_events WHERE alert_id=?", (aid,))["n"]
+        jobs.scan_ack_timeouts()
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alert_events WHERE alert_id=?", (aid,))["n"], n1)
+
+    def test_25_acked_alert_is_not_marked_timeout(self):
+        eid, fam = self.new_elder("E5", "13900000027")
+        st, js = fam.post("/api/sos", {"reason": "测试：先 ACK 再超时"})
+        aid = js["alert_id"]
+        st, js = fam.post("/api/alerts/%d/ack" % aid, {})
+        self.assertEqual(st, 200)
+        old = (db.now_dt() - timedelta(seconds=300)).strftime("%Y-%m-%d %H:%M:%S")
+        db.ex("UPDATE alerts SET raised_at=? WHERE id=?", (old, aid))
+        jobs.scan_ack_timeouts()
+        a = db.q1("SELECT * FROM alerts WHERE id=?", (aid,))
+        self.assertIsNone(a["escalation_state"])
+
+    def test_26_ack_unauthorized_rejected(self):
+        aid = self.ack_aid
+        st, js = self.elder.post("/api/alerts/%d/ack" % aid, {})
+        self.assertEqual(st, 403, js)
+        st, js = Client().post("/api/alerts/%d/ack" % aid, {})
+        self.assertEqual(st, 401, js)
+        # 别家老人的家属
+        eid, fam = self.new_elder("E6", "13900000028")
+        st, js = fam.post("/api/alerts/%d/ack" % aid, {})
+        self.assertEqual(st, 404, js)
+        # 不存在的工单
+        st, js = self.community.post("/api/alerts/99999/ack", {})
+        self.assertEqual(st, 404, js)
 
 
 if __name__ == "__main__":

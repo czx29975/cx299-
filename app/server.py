@@ -426,6 +426,7 @@ class Handler(BaseHTTPRequestHandler):
             a["elder"] = service.elder_brief(a["elder_id"])
             a["calls"] = service.call_logs(aid)
             a["delivery"] = notify_tasks.summary(aid)
+            a["acks"] = service.alert_acks(aid)
             return self.json({"ok": True, "alert": a})
 
         if path == "/api/family/summary":
@@ -760,12 +761,25 @@ class Handler(BaseHTTPRequestHandler):
             action = parts[3]
             # 先确认这张工单属于当前账号能管的那位老人，再谈动作
             self.scoped_alert(aid, u)
+            if action == "ack":
+                r = service.ack_alert(aid, u, (body.get("note") or "")[:80])
+                if not r["ok"]:
+                    raise ApiError(r.get("code") or 400, r.get("error") or "确认失败")
+                a = service.get_alert(aid)
+                a["acks"] = service.alert_acks(aid)
+                a["delivery"] = notify_tasks.summary(aid)
+                a["events"] = service.alert_events(aid)
+                return self.json({"ok": True, "already": bool(r.get("already")),
+                                  "ack": r.get("ack"), "alert": a})
             if action == "accept":
                 r = service.accept_alert(aid, u)
             elif action == "arrive":
                 r = service.arrive_alert(aid, u)
             elif action == "close":
-                r = service.close_alert(aid, u, (body.get("note") or "已确认安全")[:80])
+                result = body.get("result")
+                if result is None:
+                    result = body.get("note")
+                r = service.close_alert(aid, u, (str(result or "")).strip()[:120])
             elif action == "reopen":
                 r = service.reopen_alert(aid, u, (body.get("note") or "重新打开")[:60])
             elif action == "note":
@@ -781,6 +795,7 @@ class Handler(BaseHTTPRequestHandler):
             a = service.get_alert(aid)
             a["events"] = service.alert_events(aid)
             a["delivery"] = notify_tasks.summary(aid)
+            a["acks"] = service.alert_acks(aid)
             return self.json({"ok": True, "alert": a})
 
         if path == "/api/consents":
