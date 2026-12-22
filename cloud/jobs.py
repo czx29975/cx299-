@@ -8,6 +8,7 @@ from datetime import datetime
 
 import db
 import duty
+import notify_tasks
 import service
 
 _stop = threading.Event()
@@ -43,6 +44,8 @@ def _has_alert_today(elder_id, source, title_like):
 
 def scan_meds():
     for e in db.q("SELECT id FROM elders"):
+        if service.guard_silent_paused(e["id"]):
+            continue          # 外出/住院/暂停守护：静默检测不误报
         try:
             items = service.meds_today(e["id"])
         except Exception as ex:
@@ -67,11 +70,22 @@ def scan_sos():
     for a in rows:
         age = _seconds_since(a["raised_at"])
         if age >= SOS_ESCALATE_1 and not a["escalated"] and a["status"] == "pending":
-            service.escalate_alert(a["id"], "已超过 %d 秒无人接单，自动通知社区值班与家属" % SOS_ESCALATE_1)
+            service.escalate_alert(a["id"], "已超过 %d 秒无人接单，进入待升级状态（仅系统标记，不表示已联系到任何人）" % SOS_ESCALATE_1)
         if age >= SOS_ESCALATE_2:
             has2 = db.q1("SELECT id FROM alert_events WHERE alert_id=? AND text LIKE '%转 120%'", (a["id"],))
             if not has2:
                 service.add_event(a["id"], "已超过 3 分钟未到场，系统建议立即转 120", "系统")
+
+
+def scan_ack_timeouts():
+    """超过时限没人点「确认收到」→ 待升级标记（不虚报已通知到人）。"""
+    try:
+        ids = service.scan_ack_timeouts()
+        for i in ids:
+            print("[escalation] 工单 #%s 超过 %d 秒无人确认，进入待升级状态" %
+                  (i, service.ACK_TIMEOUT_SEC), flush=True)
+    except Exception as ex:
+        print("[escalation] ACK 超时扫描失败：%s" % ex, flush=True)
 
 
 def scan_escalation():
@@ -100,6 +114,8 @@ def scan_inactivity():
         return
     for e in db.q("SELECT id, display, name FROM elders"):
         eid = e["id"]
+        if service.guard_silent_paused(eid):
+            continue          # 同上：守护模式非 normal 时不做「没动静」误报
         try:
             last = service.last_activity(eid)
             if not last:
@@ -120,6 +136,42 @@ def scan_inactivity():
             service.add_event(aid, "系统自动建单：超过 %d 小时无任何交互" % INACTIVE_HOURS, "系统")
         except Exception as ex:
             print("[jobs] 静默检测失败 elder=%s：%s" % (eid, ex))
+
+
+def scan_checkin():
+    """到点还没收到「我很好」→ 建一条 warn 工单提醒家属回电确认。
+
+    注意措辞：未签到只表示「未确认安全」，绝不表示老人出了危险或安全。
+    守护模式非 normal、或今天已签到，都不建单。
+    """
+    now = db.now_dt()
+    cur = now.hour * 60 + now.minute
+    for e in db.q("SELECT id, display, name, checkin_time FROM elders WHERE checkin_enabled=1"):
+        tm = (e.get("checkin_time") or "").strip()
+        try:
+            hh, mm = [int(x) for x in tm.split(":")]
+            due = hh * 60 + mm
+        except Exception:
+            continue
+        if cur < due:
+            continue
+        eid = e["id"]
+        if service.guard_silent_paused(eid):
+            continue
+        if service.checked_in_today(eid):
+            continue
+        if _has_alert_today(eid, "checkin", "今日尚未签到确认"):
+            continue
+        who = e.get("display") or e.get("name") or "老人"
+        try:
+            aid = service.create_alert(
+                eid, "warn", "今日尚未签到确认",
+                "%s 到了约定签到时间（%s）还没有确认「我很好」。这只表示未确认安全，"
+                "不等于发生危险；请回电或上门确认。" % (who, tm),
+                source="checkin")
+            service.add_event(aid, "系统自动建单：超过签到时间仍未收到确认（仅表示未确认安全）", "系统")
+        except Exception as ex:
+            print("[jobs] 签到检查失败 elder=%s：%s" % (eid, ex))
 
 
 _last_duty = 0.0
@@ -149,6 +201,8 @@ def scan_heartbeat():
     if not (HB_FROM <= now.hour < HB_TO):
         return
     for e in db.q("SELECT id, display, name FROM elders WHERE watch=1"):
+        if service.guard_silent_paused(e["id"]):
+            continue          # 设备侧静默检测同样暂停；SOS 不受影响
         hb = db.q1("SELECT last_seen FROM heartbeats WHERE elder_id=?", (e["id"],))
         if not hb:
             continue  # 从没连过，没有基线，不误报
@@ -175,11 +229,14 @@ def _loop():
     while not _stop.is_set():
         try:
             cleanup_sessions()
+            notify_tasks.process_due()
             scan_meds()
             scan_sos()
+            scan_ack_timeouts()
             scan_escalation()
             scan_inactivity()
             scan_heartbeat()
+            scan_checkin()
             scan_duty()
         except Exception as ex:
             print("[jobs] 扫描异常：%s" % ex)

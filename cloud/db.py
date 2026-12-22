@@ -9,6 +9,7 @@ import config
 
 _init_lock = threading.Lock()
 _initialized = False
+SCHEMA_VERSION = "2"   # M2-M5 新增 notify_tasks / alert_acks / audit_logs 与新列
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -260,6 +261,81 @@ CREATE TABLE IF NOT EXISTS bind_codes (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bind_code ON bind_codes(code);
+
+/* 持久化通知任务（M2）：与 SOS 工单同事务落库；一条 = 一个受众 × 一个通道 */
+CREATE TABLE IF NOT EXISTS notify_tasks (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_id        INTEGER NOT NULL REFERENCES alerts(id),
+  elder_id        INTEGER NOT NULL,
+  audience        TEXT NOT NULL CHECK (audience IN ('family','community')),
+  channel         TEXT NOT NULL CHECK (channel IN ('inapp','sms','wecom')),
+  status          TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending','delivered','failed','skipped')),
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  max_attempts    INTEGER NOT NULL DEFAULT 2,
+  dedupe_key      TEXT NOT NULL UNIQUE,
+  last_error      TEXT,
+  detail          TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  delivered_at    TEXT,
+  next_attempt_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_alert ON notify_tasks(alert_id, id);
+CREATE INDEX IF NOT EXISTS idx_tasks_due ON notify_tasks(status, next_attempt_at);
+
+/* ACK 记录（M3）：家属与社区各自一条，先到先得，不允许覆盖 */
+CREATE TABLE IF NOT EXISTS alert_acks (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_id  INTEGER NOT NULL REFERENCES alerts(id),
+  user_id   INTEGER NOT NULL,
+  user_name TEXT,
+  role      TEXT NOT NULL,
+  audience  TEXT NOT NULL CHECK (audience IN ('family','community')),
+  acked_at  TEXT NOT NULL,            -- UTC ISO8601
+  note      TEXT,
+  UNIQUE (alert_id, audience)
+);
+CREATE INDEX IF NOT EXISTS idx_acks_alert ON alert_acks(alert_id, id);
+
+/* 操作审计（M5）：谁、何时（UTC ISO8601）、做了什么、结果；不存密码/验证码/分享码/病情原文 */
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          TEXT NOT NULL,
+  actor_id    INTEGER,
+  actor_name  TEXT,
+  actor_role  TEXT,
+  action      TEXT NOT NULL,
+  target_type TEXT,
+  target_id   INTEGER,
+  elder_id    INTEGER,
+  result      TEXT,
+  detail      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_logs(at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_logs(target_type, target_id);
+
+/* 平安签到（M7）：老人说/点「我很好」；未签到只表示未确认安全 */
+CREATE TABLE IF NOT EXISTS checkins (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  elder_id INTEGER NOT NULL REFERENCES elders(id),
+  at       TEXT NOT NULL,            -- UTC ISO8601
+  source   TEXT NOT NULL DEFAULT 'button',
+  note     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_checkins_elder ON checkins(elder_id, at DESC);
+
+/* 守护模式（M7）：normal/away/hospital/paused；非 normal 时暂停静默检测，SOS 不受影响 */
+CREATE TABLE IF NOT EXISTS guard_modes (
+  elder_id        INTEGER PRIMARY KEY REFERENCES elders(id),
+  mode            TEXT NOT NULL DEFAULT 'normal'
+                  CHECK (mode IN ('normal','away','hospital','paused')),
+  note            TEXT,
+  updated_at      TEXT NOT NULL,
+  updated_by      INTEGER,
+  updated_by_name TEXT
+);
 """
 
 # 老表补列（SQLite 不支持 IF NOT EXISTS 的 ADD COLUMN）
@@ -270,6 +346,17 @@ MIGRATIONS = [
     ("alerts", "last_call_at", "TEXT"),
     ("users", "verified", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "verified_at", "TEXT"),
+    # M3：确认收到（ACK）与超时待升级、结案结果
+    ("alerts", "ack_at", "TEXT"),
+    ("alerts", "ack_by", "INTEGER"),
+    ("alerts", "ack_by_name", "TEXT"),
+    ("alerts", "ack_by_role", "TEXT"),
+    ("alerts", "escalation_state", "TEXT"),
+    ("alerts", "escalated_at", "TEXT"),
+    ("alerts", "close_result", "TEXT"),
+    # M7：签到计划
+    ("elders", "checkin_time", "TEXT"),
+    ("elders", "checkin_enabled", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -310,6 +397,9 @@ def init():
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)]
                 if col not in cols:
                     conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, decl))
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES('schema_version', ?)"
+                " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (SCHEMA_VERSION,))
             conn.commit()
         _initialized = True
         print("[db] 就绪：%s" % path)

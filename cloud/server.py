@@ -17,10 +17,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import ai
+import audit
 import auth
 import config
 import db
 import notify
+import notify_tasks
 import sms
 import duty
 import jobs
@@ -353,6 +355,32 @@ class Handler(BaseHTTPRequestHandler):
             u = self.need()
             return self.json({"ok": True, "user": u})
 
+        if path == "/api/checkin/status":
+            u = self.need(("elder", "family", "community", "admin"))
+            eid = self.single_elder(u, (qs.get("elder_id") or [None])[0])
+            return self.json({"ok": True, **service.checkin_status(eid),
+                              "guard_mode": service.guard_mode(eid)})
+
+        if path == "/api/guard/mode":
+            u = self.need(("elder", "family", "community", "admin"))
+            eid = self.single_elder(u, (qs.get("elder_id") or [None])[0])
+            return self.json({"ok": True, "guard_mode": service.guard_mode(eid)})
+
+        if path == "/api/capabilities":
+            self.need()
+            c = notify_tasks.capability()
+            labels = {"inapp": "系统内告警", "sms": "短信", "voice": "语音电话", "wecom": "企业微信"}
+            missing = [labels[k] for k in ("sms", "voice", "wecom") if not c.get(k)]
+            channels = {k: {"available": bool(c.get(k)), "label": labels[k]}
+                        for k in ("inapp", "sms", "voice", "wecom")}
+            external = any(c.get(k) for k in ("sms", "voice", "wecom"))
+            notice = ("当前外部通知通道均已接入" if not missing else
+                      "%s 均未配置：当前只能在系统内提示，相关人登录后才能看到，不会自动发送短信或拨打电话。"
+                      % "、".join(missing))
+            return self.json({"ok": True, "channels": channels,
+                              "delivery_mode": "full" if all(c.get(k) for k in ("sms", "voice", "wecom"))
+                              else ("partial" if external else "inapp_only"),
+                              "notice": notice})
         if path == "/api/llm/status":
             self.need(("community", "admin"))
             return self.json({"ok": True, **ai.status()})
@@ -424,6 +452,8 @@ class Handler(BaseHTTPRequestHandler):
             a["events"] = service.alert_events(aid)
             a["elder"] = service.elder_brief(a["elder_id"])
             a["calls"] = service.call_logs(aid)
+            a["delivery"] = notify_tasks.summary(aid)
+            a["acks"] = service.alert_acks(aid)
             return self.json({"ok": True, "alert": a})
 
         if path == "/api/family/summary":
@@ -483,6 +513,20 @@ class Handler(BaseHTTPRequestHandler):
             self.need(("community", "admin"))
             cfg = notify.get_config()
             return self.json({"ok": True, "config": cfg, "summary": notify.summary()})
+
+        if path == "/api/console/audit":
+            self.need(("community", "admin"))
+            try:
+                limit = int((qs.get("limit") or ["100"])[0])
+            except ValueError:
+                limit = 100
+            eid = (qs.get("elder_id") or [None])[0]
+            try:
+                eid = int(eid) if eid else None
+            except ValueError:
+                eid = None
+            return self.json({"ok": True, "items": audit.recent(
+                limit=limit, action=(qs.get("action") or [None])[0], elder_id=eid)})
 
         if path == "/api/console/duty":
             self.need(("community", "admin"))
@@ -695,11 +739,19 @@ class Handler(BaseHTTPRequestHandler):
             u = self.need(("elder", "family"))
             eid = self.need_elder(u)
             reason = (body.get("reason") or "老人按下求助按钮").strip()[:80]
-            aid = service.create_alert(eid, "sos", "紧急求助：" + reason,
-                                       "由%s发起，已启动三级联动。" % ("老人端" if u["role"] == "elder" else "家属端"),
-                                       source="sos")
-            log("[alert] SOS #%s %s" % (aid, reason))
+            r = service.create_sos(eid, "紧急求助：" + reason,
+                                   "由%s发起；求助已被系统接收，通知任务已落库（不代表已有人接单）。"
+                                   % ("老人端" if u["role"] == "elder" else "家属端"),
+                                   source="sos")
+            aid = r["alert_id"]
+            if not r.get("deduplicated"):
+                notify_tasks.kick(aid)
+            log("[alert] SOS #%s（%s，任务 %s 条）" %
+                (aid, "重复已合并" if r.get("deduplicated") else "新建", r.get("tasks_created", 0)))
             return self.json({"ok": True, "alert_id": aid,
+                              "deduplicated": bool(r.get("deduplicated")),
+                              "tasks_created": r.get("tasks_created", 0),
+                              "delivery": notify_tasks.summary(aid),
                               "sla_seconds": jobs.SOS_ESCALATE_1})
 
         if path == "/api/chat":
@@ -750,12 +802,25 @@ class Handler(BaseHTTPRequestHandler):
             action = parts[3]
             # 先确认这张工单属于当前账号能管的那位老人，再谈动作
             self.scoped_alert(aid, u)
+            if action == "ack":
+                r = service.ack_alert(aid, u, (body.get("note") or "")[:80])
+                if not r["ok"]:
+                    raise ApiError(r.get("code") or 400, r.get("error") or "确认失败")
+                a = service.get_alert(aid)
+                a["acks"] = service.alert_acks(aid)
+                a["delivery"] = notify_tasks.summary(aid)
+                a["events"] = service.alert_events(aid)
+                return self.json({"ok": True, "already": bool(r.get("already")),
+                                  "ack": r.get("ack"), "alert": a})
             if action == "accept":
                 r = service.accept_alert(aid, u)
             elif action == "arrive":
                 r = service.arrive_alert(aid, u)
             elif action == "close":
-                r = service.close_alert(aid, u, (body.get("note") or "已确认安全")[:80])
+                result = body.get("result")
+                if result is None:
+                    result = body.get("note")
+                r = service.close_alert(aid, u, (str(result or "")).strip()[:120])
             elif action == "reopen":
                 r = service.reopen_alert(aid, u, (body.get("note") or "重新打开")[:60])
             elif action == "note":
@@ -770,6 +835,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, r.get("error", "操作失败"))
             a = service.get_alert(aid)
             a["events"] = service.alert_events(aid)
+            a["delivery"] = notify_tasks.summary(aid)
+            a["acks"] = service.alert_acks(aid)
             return self.json({"ok": True, "alert": a})
 
         if path == "/api/consents":
@@ -778,6 +845,30 @@ class Handler(BaseHTTPRequestHandler):
             c = service.set_consents(eid, **{k: body[k] for k in
                                              ("share_health", "radar", "location") if k in body})
             return self.json({"ok": True, "consents": c})
+
+        if path == "/api/checkin":
+            u = self.need(("elder",))
+            eid = self.need_elder(u)
+            r = service.checkin(eid, source=(body.get("source") or "button"),
+                                note=body.get("note") or "")
+            return self.json({"ok": True, **r, "status": service.checkin_status(eid)})
+
+        if path == "/api/checkin/schedule":
+            u = self.need(("family", "community", "admin"))
+            eid = self.single_elder(u, body.get("elder_id"))
+            enabled = bool(body.get("enabled", True))
+            r = service.set_checkin_schedule(eid, body.get("time"), enabled, u)
+            if not r["ok"]:
+                raise ApiError(400, r.get("error", "保存失败"))
+            return self.json({"ok": True, "checkin": r["checkin"]})
+
+        if path == "/api/guard/mode":
+            u = self.need(("family", "community", "admin"))
+            eid = self.single_elder(u, body.get("elder_id"))
+            r = service.set_guard_mode(eid, body.get("mode"), u, body.get("note") or "")
+            if not r["ok"]:
+                raise ApiError(400, r.get("error", "设置失败"))
+            return self.json({"ok": True, "guard_mode": r["guard_mode"], "quiet": r["quiet"]})
 
         if path == "/api/llm/config":
             self.need(("community", "admin"))

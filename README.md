@@ -498,3 +498,52 @@ GitHub Pages 只能托管静态文件，而这套系统要跑 Python：登录、
 5. **AI 值守不能替代真人**：它只会接单、留言、通知、归档，不会上门，也不会判断老人是否安全（配了阿里云外呼时会拨号，但只是念固定模板，不等于确认了现场）。
    紧急求助永远停在「处理中」，等人确认；正式使用前请先定清楚谁负责兜底。
 6. 医疗、急救、支付与个人信息处理相关功能上线前，需按当地法规完成专项合规评审。
+
+---
+
+## 工程与验收（2026-12-22，M0–M8）
+
+> 本段对应 2026 级《人机协同编程与工作流基础》微实验的落地结果。证据在 `evidence/M0..M8/`，协作规则见 `AGENTS.md`，待人工事项见 `docs/pending-manual.md`。
+
+### 环境
+- Python 3.10+（实测 3.13.14），**仅标准库**，无 requirements.txt；SQLite 单文件；无 Redis/MQ/微服务/前端框架。
+- Windows / macOS / Linux 均可跑；数据默认在 `app/data/anyu.db`（可用 `ANYU_DB_PATH` 覆盖，测试即用此隔离临时库）。
+- 可选环境变量：`ANYU_ONLINE_URL` 或 `ANYU_SHARE_CODE`（仅本机注入分享码，源码/文档不留明文）、`ANYU_LLM_KEY`、`ANYU_LLM_BASE`、`ANYU_LLM_MODEL`、`ANYU_PORT`。
+
+### 运行
+```bash
+python app/server.py            # 或双击 启动安语.cmd；首次访问 /setup.html 初始化
+python scripts/verify_baseline.py   # 临时空库启动→初始化→三端登录→SOS 建单 的真实冒烟
+```
+首次启动会自动执行幂等建表/补列（`db.init()`，`schema_version=2`）；正式库升级前建议先 `python scripts/migrate_db.py backup`，也可 `migrate` / `rollback --backup <文件>`。
+
+### 测试（一条命令）
+```bash
+python tests/run_all.py         # 全量：37 项（独立子进程 + 独立临时库），报告通过/失败/跳过数
+python tests/test_smoke.py -v          # 7 项：初始化、三端登录、短信验证码、跨户隔离、静态白名单
+python tests/test_safety.py -v         # 24 项：SOS 事务落库/去重/重试/重启恢复、ACK/并发/升级/结案、能力状态与文案、审计、签到与守护模式
+python tests/test_schema_contract.py -v  # 6 项：Schema 契约、CHECK 约束、时间格式、迁移幂等、备份回滚
+```
+测试永不触碰 `app/data/anyu.db`（通过 `ANYU_DB_PATH` 指向临时目录）；不会改现有账号密码。
+
+### 三不原则
+详见 `docs/THREE_NO_RULES.md`（已写入代码与测试）：
+1. **不虚报求助成功**：工单创建 ≠ 通知已发 ≠ 有人接单。短信/语音/企微未配置时任务为 `skipped`，界面/接口/文档都只说「系统内可见（不代表已查看/已有人接单）」；老人端只在服务端确认后显示「求助已提交」，断网/失败明确提示「没发出去」。
+2. **不让 AI 替代医疗与紧急责任**：不诊断/不开药/不调剂量；AI 不自动关闭 SOS、不代替人 ACK/到场/结案、不宣布老人安全；未签到只表示「未确认安全」。
+3. **不越权、不泄露、不破坏真实数据**：老人/家属仅能访问自己 `elder_id` 的数据（跨户 403/404）；审计不记密码/验证码/分享码/病情原文；提交排除数据库/证书/密钥/分享码；测试用临时库与虚构账号。
+
+### 已知限制
+- 短信网关、语音外呼、企业微信 webhook、大模型 Key **均未配置**：`/api/capabilities` 返回 `delivery_mode=inapp_only`，页面顶部有「通知能力受限」横幅；相关通道的真实「成功送达」分支未经真实网关验证，只验证了「未配置/失败/重试耗尽」路径。
+- 时间格式：新表/新列（`notify_tasks`、`alert_acks`、`audit_logs`、`alerts.ack_at/escalated_at`）为 UTC ISO8601；旧表（`alerts.raised_at` 等）仍是东八区墙钟字符串，属契约例外，迁移计划见 `docs/SCHEMA_CONTRACT.md §3`，本轮未做全库迁移。
+- 语音外呼（逐级外呼）仍走旧的 `notify.call_async` 路径，未纳入 `notify_tasks` 任务表；`escalate_alert` 的文案已改为不虚报。
+- 老人端断网提示为前端逻辑，自动化测试为静态检查，未做真实手机离线实测。
+- 正式库 `app/data/anyu.db` 本轮未迁移（只在副本演练）；公网托管实例需重新部署 `cloud/` 后本次修复才生效。
+
+### 待人工
+见 `docs/pending-manual.md`：同伴试用反馈、校内 GitLab MR、README 独立盲测、现场实操/试点、浏览器离线点验、物理 SOS 按钮采购、短信/语音/大模型/企微人工开通、演示账号密码与分享码轮换、正式库首次迁移与 `cloud/` 重新部署。以上均**未发生**，未在文档或提交里伪造。
+
+### 本次新增/关键目录
+- `docs/`：`acceptance-contract.md`、`THREE_NO_RULES.md`、`engineering-decision.md`、`SCHEMA_CONTRACT.md`、`environment-baseline.md`、`pending-manual.md`、`retrospective.md`
+- `evidence/M0..M8/`：每个里程碑的 `intent.md / ai-proposal.md / review.md / test-result.txt / decision.md`（review 均为 AI 自检，用户/Muse 待审查验收）
+- `scripts/`：`verify_baseline.py`、`sync_cloud.py`、`migrate_db.py`
+- `tests/`：`run_all.py`、`test_smoke.py`、`test_safety.py`、`test_schema_contract.py`、`_util.py`

@@ -1,0 +1,64 @@
+===== [1] 全量回归：python tests/run_all.py =====
+========================================================================
+  安语 · 全量回归（3 个测试文件，独立子进程 + 独立临时库）
+========================================================================
+  test_smoke.py              运行  7  通过  7  失败  0  跳过  0  [OK]
+  test_safety.py             运行 24  通过 24  失败  0  跳过  0  [OK]
+  test_schema_contract.py    运行  6  通过  6  失败  0  跳过  0  [OK]
+------------------------------------------------------------------------
+  合计：运行 37 项，通过 37，失败 0，跳过 0
+  结果：全部通过
+
+===== [2] 干净环境验证：python scripts/verify_baseline.py =====
+[1] 服务启动，健康检查: {'ok': True, 'llm': False, 'sms': 'console'}
+[2] 初始化: 200 {'ok': True, 'elder_id': 1}
+[3] 登录 elder     -> 200 elder elder_id=1
+[3] 登录 family    -> 200 family elder_id=1
+[3] 登录 community -> 200 community elder_id=1
+[4] 老人 SOS -> 200 {'ok': True, 'alert_id': 1, 'deduplicated': False, 'tasks_created': 4, 'delivery': {'counts': {'pending': 4, 'delivered': 0, 'failed': 0, 'skipped': 0}, 'total': 4, 'channels': {'inapp': True, 'sms': False, 'voice': False, 'wecom': False}, 'items': [{'audience': 'family', 'channel': 'inapp', 'status': 'pending', 'attempts': 0, 'last_error': None, 'updated_at': '2026-12-22T14:33:46Z'}, {'audience': 'family', 'channel': 'sms', 'status': 'pending', 'attempts': 0, 'last_error': None, 'updated_at': '2026-12-22T14:33:46Z'}, {'audience': 'community', 'channel': 'inapp', 'status': 'pending', 'attempts': 0, 'last_error': None, 'updated_at': '2026-12-22T14:33:46Z'}, {'audience': 'community', 'channel': 'wecom', 'status': 'pending', 'attempts': 0, 'last_error': None, 'updated_at': '2026-12-22T14:33:46Z'}], 'note': 'counts 只表示通知任务的投递状态；delivered 不等于已有人查看，也不代表已有人接单'}, 'sla_seconds': 60}
+[5] 家属读取工单 -> 200 status=pending elder_id=1 events=1
+[6] 库内核对: alerts=1 alert_events=1
+[RESULT] baseline=PASS
+
+===== [3] 许可证与依赖检查 =====
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+python: 3.13.14
+app 内模块: ai, audit, auth, config, db, duty, jobs, make_cert, net_info, notify, notify_tasks, server, service, set_llm, sms, timefmt, tunnel
+import 顶层模块数: 38
+第三方模块: 无（仅标准库 + 项目内模块）
+requirements.txt: False
+
+===== [4] app→cloud 同步（2026-12-22，--apply）=====
+  新增 3 个，修改 12 个，相同 21 个，云端多余 0 个
+
+  [新增]
+    + /audit.py                          75 行
+    + /notify_tasks.py                   238 行
+    + /timefmt.py                        56 行
+
+  [修改]
+    ~ /ai.py                             +27 / -13 行（462 → 476）
+    ~ /db.py                             +90 / -0 行（367 → 457）
+    ~ /duty.py                           +6 / -6 行（299 → 299）
+    ~ /jobs.py                           +58 / -1 行（199 → 256）
+    ~ /notify.py                         +1 / -1 行（368 → 368）
+    ~ /server.py                         +96 / -5 行（1127 → 1218）
+    ~ /service.py                        +278 / -10 行（756 → 1024）
+    ~ /web/assets/console.js             +52 / -6 行（1307 → 1353）
+    ~ /web/assets/elder.js               +57 / -23 行（588 → 622）
+    ~ /web/assets/family.js              +24 / -7 行（614 → 631）
+    ~ /web/console.html                  +1 / -0 行（112 → 113）
+    ~ /web/elder.html                    +7 / -1 行（145 → 151）
+
+  已写入：新增 3，修改 12
+cloud/data/anyu.db sha256 前16位: 6062d5dea1a85646 -> 6062d5dea1a85646（未变）
+cloud/config.json  sha256 前16位: c92c1a3feeffab4a -> c92c1a3feeffab4a（未变）
+-- 同步后再次预览 --
+========================================================================
+  新增 0 个，修改 0 个，相同 36 个，云端多余 0 个
+
+-- 云端语法检查 --
+py compile ok
+js check ok

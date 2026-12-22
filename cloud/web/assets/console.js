@@ -210,12 +210,26 @@
         return;
       }
       if (act === 'close') {
-        var ok = await confirmBox({ title: '确认结案？', text: '结案后工单进入已闭环，事件记录保留。', ok: '确认结案' });
-        if (!ok) { return; }
-        await API.post('/api/alerts/' + detailId + '/close', { note: '已确认安全' });
-      } else {
-        await API.post('/api/alerts/' + detailId + '/' + act, {});
+        var backC = modal(
+          '<h2>记录结果并结案</h2>' +
+          '<p class="small muted" style="margin-bottom:.7rem">结案必须填写真实结果（例：已电话联系老人，老人自述无外伤；社区已上门查看）。</p>' +
+          '<div class="field"><textarea id="closeResult" placeholder="如实填写你确认到的情况"></textarea></div>' +
+          '<div class="modal-actions"><button class="btn btn-ghost" data-no>取消</button>' +
+          '<button class="btn btn-primary" id="closeOk">提交结案</button></div>');
+        backC.querySelector('#closeOk').addEventListener('click', async function () {
+          var result = backC.querySelector('#closeResult').value.trim();
+          if (!result) { toast('请填写处理结果', 'err'); return; }
+          try {
+            await API.post('/api/alerts/' + detailId + '/close', { result: result });
+            backC.remove();
+            toast('已提交结案结果', 'ok');
+            await loadBoard();
+            await openDetail(detailId);
+          } catch (err) { toast(err.message, 'err'); }
+        });
+        return;
       }
+      await API.post('/api/alerts/' + detailId + '/' + act, {});
       toast('已更新', 'ok');
       await loadBoard();
       await openDetail(detailId);
@@ -1263,6 +1277,23 @@
   $('#notifyBtn').addEventListener('click', openNotify);
   var alarmBtn = $('#alarmBtn');
   if (alarmBtn) { alarmBtn.addEventListener('click', openAlarm); }
+  // 审计（M5）：社区端查看最近 100 条操作记录
+  $('#auditBtn').addEventListener('click', async function () {
+    try {
+      var r = await API.get('/api/console/audit?limit=100');
+      var rows = (r.items || []).map(function (a) {
+        return '<tr><td>' + esc(a.at_local || a.at) + '</td><td>' + esc(a.actor_name || '系统') +
+          '</td><td>' + esc(a.actor_role || '') + '</td><td><code>' + esc(a.action) + '</code></td>' +
+          '<td>' + esc((a.target_type || '') + '#' + String(a.target_id || '')) + '</td>' +
+          '<td>' + esc(a.result || '') + '</td><td>' + esc(a.detail || '') + '</td></tr>';
+      }).join('');
+      modal('<h2>操作审计（最近 100 条）</h2>' +
+        '<p class="small muted" style="margin-bottom:.6rem">只记录谁、何时、做了什么、结果；不含密码/验证码/分享码/病情原文。</p>' +
+        '<div style="max-height:60vh;overflow:auto"><table class="table small"><thead><tr><th>时间</th><th>操作人</th><th>角色</th><th>动作</th><th>对象</th><th>结果</th><th>说明</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="7">暂无记录</td></tr>') + '</tbody></table></div>');
+    } catch (e) { toast(e.message || '审计读取失败', 'err'); }
+  });
+
   var smsBtn = $('#smsBtn');
   if (smsBtn) { smsBtn.addEventListener('click', openSms); }
 
@@ -1277,6 +1308,20 @@
 
   /* ---------- 启动 ---------- */
 
+  async function loadCapabilities() {
+    try {
+      var r = await API.get('/api/capabilities');
+      if (!r || !r.notice || r.delivery_mode === 'full') { return; }
+      var bar = document.createElement('div');
+      bar.id = 'capBanner';
+      bar.setAttribute('role', 'status');
+      bar.style.cssText = 'margin:10px 16px 0;padding:10px 14px;border-radius:10px;background:#FBF3DF;border:1px solid #E4D3A8;color:#6B5220;font-size:13px;line-height:1.6';
+      bar.textContent = '通知能力受限：' + r.notice;
+      var host = document.querySelector('main') || document.body;
+      host.insertBefore(bar, host.firstChild);
+    } catch (e) { /* 能力状态拿不到不影响主流程 */ }
+  }
+
   (async function init() {
     applyA11y();
     try {
@@ -1285,6 +1330,7 @@
       bindTopbar(me);
       $('#eyebrow').textContent = '值守台 · ' + me.name;
       syncAlarmBtn();
+      loadCapabilities();
     } catch (e) { return; }
     await loadAll();
     try {

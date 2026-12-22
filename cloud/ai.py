@@ -226,17 +226,23 @@ def perform_action(elder_id, name, args=None, actor="老人"):
 
     if name == "sos":
         reason = (args.get("reason") or "语音求助").strip()[:80]
-        aid = service.create_alert(elder_id, "sos", "紧急求助：" + reason,
-                                   "老人通过语音触发求助。", source="voice")
-        # 紧急求助同时留一条症状记录，事后复盘能看到老人当时怎么说的
-        try:
-            sid = db.ex("INSERT INTO symptoms(elder_id,text,severity,alert_id,at,source)"
-                        " VALUES(?,?,?,?,?,?)",
-                        (elder_id, reason, "high", aid, db.now(), "sos"))
-        except Exception:
-            sid = None
-        r = service.report(elder_id, 1)
-        return {"ok": True, "kind": "sos", "alert_id": aid, "reason": reason}
+        r = service.create_sos(elder_id, "紧急求助：" + reason,
+                               "老人通过语音触发求助。", source="voice")
+        aid = r["alert_id"]
+        if not r.get("deduplicated"):
+            import notify_tasks
+            notify_tasks.kick(aid)
+        # 紧急求助同时留一条症状记录，事后复盘能看到老人当时怎么说的（重复触发不重复留档）
+        if not r.get("deduplicated"):
+            try:
+                db.ex("INSERT INTO symptoms(elder_id,text,severity,alert_id,at,source)"
+                      " VALUES(?,?,?,?,?,?)",
+                      (elder_id, reason, "high", aid, db.now(), "sos"))
+            except Exception:
+                pass
+        return {"ok": True, "kind": "sos", "alert_id": aid, "reason": reason,
+                "deduplicated": bool(r.get("deduplicated")),
+                "tasks_created": r.get("tasks_created", 0)}
 
     if name == "list_meds":
         return {"ok": True, "kind": "list_meds", "meds": service.meds_today(elder_id)}
@@ -375,12 +381,16 @@ def local_intent(elder_id, text):
 
     if re.search(r"救命|摔|起不来|胸口|胸痛|喘不上气|呼吸困难|晕倒", t):
         r = perform_action(elder_id, "sos", {"reason": t[:30]})
-        return "别急，我这就叫人来。您先坐着别动，我陪着您。", r
+        # 只说数据库里真实发生的事：工单已建、系统内会亮起；未配置的通道不吹成"已叫到人"
+        if r.get("deduplicated"):
+            return "刚才的求助已经记下了，我又记了一次。您先别动，我陪着您。", r
+        return "求助已经记下了，家属和社区的页面上会亮起来；电话和短信通道还没接通。您先别动，我陪着您。", r
 
     if re.search(r"头疼|头痛|头晕|心慌|胸闷|没胃口|不想吃|睡不着|失眠|腿疼|腰疼|关节疼|不舒服|难受|乏力|没力气", t):
         r = service.add_symptom(elder_id, t[:40], None, source="voice")
         if r.get("ok"):
-            return "我记下了，也告诉%s了，让他们回个电话问问您。" % r.get("notified", "家属"), r
+            # 只写入系统内记录：没有短信/电话通道，不能声称"已经告诉家属了"
+            return "我记下了，家属打开页面能看到这条记录。", r
         return "您再说一遍哪儿不舒服？", r
 
     if re.search(r"吃(过|了)|药吃了|吃完", t):
@@ -419,6 +429,10 @@ def local_intent(elder_id, text):
 
     if re.search(r"孤单|闷|没意思|睡不着", t):
         return "%s，我陪您说说话。今天有没有哪儿不舒服？" % disp, none
+
+    if re.search(r"我很好|我挺好|我没事|好着呢|一切都好|我还行", t):
+        r = service.checkin(elder_id, source="voice")
+        return "好，我记下了：今天您说「我很好」。", {"ok": True, "kind": "checkin", "at": r["at"]}
 
     if re.search(r"谢谢|知道了|好的", t):
         return "哎，好。", none
