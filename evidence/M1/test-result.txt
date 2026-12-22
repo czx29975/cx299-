@@ -1,0 +1,45 @@
+== 2026-12-22 22:08:53 分支: exp/m1-recovery-drill
+
+### 1) 两处改动后的 git status / diff --stat
+ M app/config.py
+ M app/sms.py
+?? evidence/M1/
+warning: in the working copy of 'app/config.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'app/sms.py', LF will be replaced by CRLF the next time Git touches it
+ app/config.py | 1 +
+ app/sms.py    | 2 +-
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+### 2) 编译检查发现无关错误（预期 sms.py 失败）
+config.py compile OK
+  File "app/sms.py", line 85
+    def normalize(phone)
+                        ^
+SyntaxError: expected ':'
+sms.py py_compile exit=1
+
+### 3) 仅对单文件 app/sms.py 执行 git restore app/sms.py
+ M app/config.py
+?? evidence/M1/
+
+### 4) 恢复后再次编译（预期两者都通过）
+both compile OK
+
+### 5) 有效修改仍在（config.py 的 M1 演练注释保留）
+2:# M1 演练：这是一条有效修改，用于验证单文件恢复后它能保留。
+warning: in the working copy of 'app/config.py', LF will be replaced by CRLF the next time Git touches it
+ app/config.py | 1 +
+ 1 file changed, 1 insertion(+)
+
+### 6) 在演练分支提交保留的有效修改：0c364cf
+0c364cf exp(M1): 演练分支上的有效修改（单文件恢复后保留）
+
+### 7) 切回 main 并删除演练分支
+  (use "git push" to publish your local commits)
+Deleted branch exp/m1-recovery-drill (was 0c364cf).
+当前分支: main  HEAD: d9e19f1
+?? evidence/M1/
+* main
+  remotes/origin/main
+
+### 8) 结论：有效修改留在演练分支(0c364cf)并从历史移除，main 未被污染；单文件恢复只回退了 sms.py，config.py 改动保留。
