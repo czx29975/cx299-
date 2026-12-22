@@ -4,6 +4,7 @@
 """
 from datetime import datetime, timedelta
 
+import audit
 import db
 import notify
 
@@ -371,6 +372,10 @@ def create_sos(elder_id, title, detail="", source="voice", status="pending"):
             if 0 <= age <= SOS_DEDUPE_WINDOW_SEC:
                 c.execute("INSERT INTO alert_events(alert_id,at,actor,text) VALUES(?,?,?,?)",
                           (row["id"], now_local, "系统", "重复求助：%d 秒内再次触发，已合并到本工单" % int(age)))
+                audit.log("sos.duplicate", actor=None, target_type="alert", target_id=int(row["id"]),
+                          elder_id=elder_id, result="merged",
+                          detail="duplicated within %ds window; source=%s" % (SOS_DEDUPE_WINDOW_SEC, source),
+                          conn=c)
                 return {"ok": True, "alert_id": int(row["id"]), "deduplicated": True,
                         "tasks_created": 0}
         cur = c.execute(
@@ -381,6 +386,8 @@ def create_sos(elder_id, title, detail="", source="voice", status="pending"):
         c.execute("INSERT INTO alert_events(alert_id,at,actor,text) VALUES(?,?,?,?)",
                   (aid, now_local, "系统", "事件触发：" + title))
         n = notify_tasks.insert_tasks(c, aid, elder_id)
+        audit.log("sos.create", actor=None, target_type="alert", target_id=aid, elder_id=elder_id,
+                  result="created", detail="source=%s tasks=%d level=sos" % (source, n), conn=c)
     return {"ok": True, "alert_id": aid, "deduplicated": False, "tasks_created": n}
 
 
@@ -641,6 +648,9 @@ def ack_alert(alert_id, user, note=""):
         cur = c.execute("SELECT * FROM alert_acks WHERE alert_id=? AND audience=?",
                         (alert_id, audience)).fetchone()
         if cur is not None:
+            audit.log("ack.duplicate", actor=user, target_type="alert", target_id=alert_id,
+                      elder_id=a["elder_id"], result="ignored",
+                      detail="audience=%s keep_first=1" % audience, conn=c)
             return {"ok": True, "already": True, "ack": dict(cur),
                     "error": "该受众已经确认过，保留第一次记录"}
         try:
@@ -652,6 +662,9 @@ def ack_alert(alert_id, user, note=""):
         except sqlite3.IntegrityError:
             row = c.execute("SELECT * FROM alert_acks WHERE alert_id=? AND audience=?",
                             (alert_id, audience)).fetchone()
+            audit.log("ack.duplicate", actor=user, target_type="alert", target_id=alert_id,
+                      elder_id=a["elder_id"], result="ignored",
+                      detail="audience=%s concurrent_keep_first=1" % audience, conn=c)
             return {"ok": True, "already": True, "ack": dict(row) if row else None,
                     "error": "并发提交，保留先到的那条记录"}
         c.execute("UPDATE alerts SET ack_at=?, ack_by=?, ack_by_name=?, ack_by_role=?"
@@ -661,6 +674,8 @@ def ack_alert(alert_id, user, note=""):
                   (alert_id, db.now(), user.get("name") or role,
                    "%s 确认收到告警（%s）" % (user.get("name") or role,
                                            "家属" if audience == "family" else "社区")))
+        audit.log("ack.create", actor=user, target_type="alert", target_id=alert_id,
+                  elder_id=a["elder_id"], result="ok", detail="audience=%s" % audience, conn=c)
         row = c.execute("SELECT * FROM alert_acks WHERE id=?", (new_id,)).fetchone()
     return {"ok": True, "already": False, "ack": dict(row) if row else None}
 
@@ -668,7 +683,7 @@ def ack_alert(alert_id, user, note=""):
 def scan_ack_timeouts():
     """超时无人确认收到的 SOS：只把 escalation_state 标成待升级，不宣称通知了任何人。"""
     import timefmt
-    rows = db.q("SELECT id,raised_at FROM alerts WHERE level='sos'"
+    rows = db.q("SELECT id,elder_id,raised_at FROM alerts WHERE level='sos'"
                 " AND status IN ('pending','accepted','arrived') AND ack_at IS NULL"
                 " AND (escalation_state IS NULL OR escalation_state='')")
     out = []
@@ -690,6 +705,10 @@ def scan_ack_timeouts():
                           (a["id"], db.now(), "系统",
                            "超过 %d 秒无人确认收到，进入待升级状态（仅系统标记，尚未联系到任何人）"
                            % ACK_TIMEOUT_SEC))
+                audit.log("escalation.timeout", actor=None, target_type="alert", target_id=a["id"],
+                          elder_id=a["elder_id"], result="marked",
+                          detail="state=%s after=%ds; only_marked=1" % (ESC_TIMEOUT_UNACKED, ACK_TIMEOUT_SEC),
+                          conn=c)
                 out.append(a["id"])
     return out
 
@@ -703,6 +722,8 @@ def accept_alert(alert_id, user):
     db.ex("UPDATE alerts SET status='accepted', accepted_at=?, assignee_id=?, assignee_name=?"
           " WHERE id=?", (db.now(), user["id"], user["name"], alert_id))
     add_event(alert_id, "%s 接单" % user["name"], user["name"])
+    audit.log("alert.accept", actor=user, target_type="alert", target_id=alert_id,
+              elder_id=a["elder_id"], result="ok")
     return {"ok": True}
 
 
@@ -717,6 +738,8 @@ def arrive_alert(alert_id, user):
           " assignee_name=COALESCE(assignee_name,?) WHERE id=?",
           (db.now(), db.now(), user["id"], user["name"], alert_id))
     add_event(alert_id, "%s 标记已到场" % user["name"], user["name"])
+    audit.log("alert.arrive", actor=user, target_type="alert", target_id=alert_id,
+              elder_id=a["elder_id"], result="ok")
     return {"ok": True}
 
 
@@ -733,6 +756,9 @@ def close_alert(alert_id, user, note=""):
     db.ex("UPDATE alerts SET status='closed', closed_at=?, close_result=? WHERE id=?",
           (db.now(), note, alert_id))
     add_event(alert_id, "%s 结案：%s" % (user["name"], note), user["name"])
+    # 审计只记"谁结了案、成功与否"，不复制结案结果原文（可能含健康信息）
+    audit.log("alert.close", actor=user, target_type="alert", target_id=alert_id,
+              elder_id=a["elder_id"], result="ok", detail="result_len=%d" % len(note))
     return {"ok": True, "close_result": note}
 
 
@@ -747,6 +773,8 @@ def reopen_alert(alert_id, user, note="重新打开"):
           " accepted_at=COALESCE(accepted_at,?), assignee_name=COALESCE(assignee_name,?)"
           " WHERE id=?", (db.now(), user["name"], alert_id))
     add_event(alert_id, "%s 重新打开工单：%s" % (user["name"], note), user["name"])
+    audit.log("alert.reopen", actor=user, target_type="alert", target_id=alert_id,
+              elder_id=a["elder_id"], result="ok")
     return {"ok": True}
 
 

@@ -1277,6 +1277,23 @@
   $('#notifyBtn').addEventListener('click', openNotify);
   var alarmBtn = $('#alarmBtn');
   if (alarmBtn) { alarmBtn.addEventListener('click', openAlarm); }
+  // 审计（M5）：社区端查看最近 100 条操作记录
+  $('#auditBtn').addEventListener('click', async function () {
+    try {
+      var r = await API.get('/api/console/audit?limit=100');
+      var rows = (r.items || []).map(function (a) {
+        return '<tr><td>' + esc(a.at_local || a.at) + '</td><td>' + esc(a.actor_name || '系统') +
+          '</td><td>' + esc(a.actor_role || '') + '</td><td><code>' + esc(a.action) + '</code></td>' +
+          '<td>' + esc((a.target_type || '') + '#' + String(a.target_id || '')) + '</td>' +
+          '<td>' + esc(a.result || '') + '</td><td>' + esc(a.detail || '') + '</td></tr>';
+      }).join('');
+      modal('<h2>操作审计（最近 100 条）</h2>' +
+        '<p class="small muted" style="margin-bottom:.6rem">只记录谁、何时、做了什么、结果；不含密码/验证码/分享码/病情原文。</p>' +
+        '<div style="max-height:60vh;overflow:auto"><table class="table small"><thead><tr><th>时间</th><th>操作人</th><th>角色</th><th>动作</th><th>对象</th><th>结果</th><th>说明</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="7">暂无记录</td></tr>') + '</tbody></table></div>');
+    } catch (e) { toast(e.message || '审计读取失败', 'err'); }
+  });
+
   var smsBtn = $('#smsBtn');
   if (smsBtn) { smsBtn.addEventListener('click', openSms); }
 

@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
 import ai
+import audit
 import auth
 import config
 import db
@@ -501,6 +502,20 @@ class Handler(BaseHTTPRequestHandler):
             self.need(("community", "admin"))
             cfg = notify.get_config()
             return self.json({"ok": True, "config": cfg, "summary": notify.summary()})
+
+        if path == "/api/console/audit":
+            self.need(("community", "admin"))
+            try:
+                limit = int((qs.get("limit") or ["100"])[0])
+            except ValueError:
+                limit = 100
+            eid = (qs.get("elder_id") or [None])[0]
+            try:
+                eid = int(eid) if eid else None
+            except ValueError:
+                eid = None
+            return self.json({"ok": True, "items": audit.recent(
+                limit=limit, action=(qs.get("action") or [None])[0], elder_id=eid)})
 
         if path == "/api/console/duty":
             self.need(("community", "admin"))

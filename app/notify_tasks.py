@@ -16,6 +16,7 @@ import threading
 import time
 from datetime import timedelta
 
+import audit
 import db
 import timefmt
 
@@ -94,17 +95,34 @@ def summary(alert_id):
     }
 
 
+def _audit(t, st, attempts, error=None):
+    action = {"delivered": "notify.delivered", "skipped": "notify.skipped",
+              "failed": "notify.failed", "pending": "notify.retry"}.get(st, "notify." + st)
+    result = {"delivered": "ok", "skipped": "not_sent", "failed": "failed",
+              "pending": "retry"}.get(st, st)
+    detail = "audience=%s channel=%s attempts=%s" % (t["audience"], t["channel"], attempts)
+    if error and st in ("failed", "skipped"):
+        detail += " reason=%s" % error
+    try:
+        audit.log(action, actor=None, target_type="alert", target_id=t["alert_id"],
+                  elder_id=t["elder_id"], result=result, detail=detail)
+    except Exception as ex:      # 审计失败不影响任务状态
+        print("[tasks] 审计写入失败：%s" % ex, flush=True)
+
+
 def _mark(t, status, detail=None, error=None, now=None):
     now = now or _now()
     if status == "delivered":
         db.ex("UPDATE notify_tasks SET status='delivered', attempts=attempts+1, delivered_at=?,"
               " updated_at=?, next_attempt_at=NULL, last_error=NULL, detail=COALESCE(?,detail)"
               " WHERE id=?", (now, now, detail, t["id"]))
+        _audit(t, "delivered", int(t["attempts"] or 0) + 1)
         return "delivered"
     if status == "skipped":
         db.ex("UPDATE notify_tasks SET status='skipped', updated_at=?, next_attempt_at=NULL,"
               " last_error=?, detail=COALESCE(?,detail) WHERE id=?",
               (now, (error or "通道不可用，未发送")[:200], detail, t["id"]))
+        _audit(t, "skipped", int(t["attempts"] or 0), error)
         return "skipped"
     # failed：未到上限就留在 pending 等下次重试
     attempts = int(t["attempts"] or 0) + 1
@@ -114,11 +132,13 @@ def _mark(t, status, detail=None, error=None, now=None):
         db.ex("UPDATE notify_tasks SET status='failed', attempts=?, updated_at=?,"
               " next_attempt_at=NULL, last_error=?, detail=COALESCE(?,detail) WHERE id=?",
               (attempts, now, err, detail, t["id"]))
+        _audit(t, "failed", attempts, err)
         return "failed"
     nxt = timefmt.iso(timefmt.utc_now() + timedelta(seconds=RETRY_DELAY_SEC * attempts))
     db.ex("UPDATE notify_tasks SET status='pending', attempts=?, updated_at=?,"
           " next_attempt_at=?, last_error=?, detail=COALESCE(?,detail) WHERE id=?",
           (attempts, now, nxt, err, detail, t["id"]))
+    _audit(t, "pending", attempts, err)
     return "pending"
 
 

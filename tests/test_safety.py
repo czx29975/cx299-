@@ -438,6 +438,91 @@ class SafetyFlow(unittest.TestCase):
                             hits.append("%s: %s" % (p, b))
         self.assertEqual(hits, [], "发现无依据的已通知/已有人接单文案")
 
+    # ================= M5：操作审计 =================
+
+    def _audit(self, eid):
+        st, js = self.community.get("/api/console/audit?elder_id=%d&limit=300" % eid)
+        self.assertEqual(st, 200, js)
+        return js["items"]
+
+    def test_40_audit_records_lifecycle_without_sensitive_data(self):
+        eid, fam = self.new_elder("A9", "13900000041")
+        st, js = fam.post("/api/sos", {"reason": "测试：隐私症状胸痛"})
+        aid = js["alert_id"]
+        U.wait_tasks(aid)
+        st, _ = fam.post("/api/alerts/%d/ack" % aid, {"note": "家属已看到"})
+        self.assertEqual(st, 200)
+        st, _ = self.community.post("/api/alerts/%d/ack" % aid, {})
+        self.assertEqual(st, 200)
+        st, js = fam.post("/api/alerts/%d/close" % aid, {"result": "已电话联系，老人自述无外伤"})
+        self.assertEqual(st, 200, js)
+
+        items = self._audit(eid)
+        acts = [a["action"] for a in items]
+        for need in ("sos.create", "notify.delivered", "notify.skipped", "ack.create", "alert.close"):
+            self.assertIn(need, acts)
+        self.assertGreaterEqual(acts.count("notify.delivered"), 2)
+        self.assertGreaterEqual(acts.count("notify.skipped"), 2)
+        by = {}
+        for a in items:
+            by.setdefault(a["action"], []).append(a)
+            self.assertTrue(a["at"].endswith("Z"), a["at"])
+            self.assertTrue(a["actor_name"])
+            self.assertTrue(a["actor_role"])
+            self.assertEqual(a["target_type"], "alert")
+        self.assertEqual(by["sos.create"][0]["actor_role"], "system")
+        self.assertEqual({x["actor_role"] for x in by["ack.create"]}, {"family", "community"})
+        self.assertEqual(by["alert.close"][0]["actor_name"], "家属A9")
+        self.assertEqual(by["alert.close"][0]["result"], "ok")
+
+        dump = str(items)
+        for secret in ("13900000041", "密码", "验证码", "sharecode", "胸痛", "无外伤"):
+            self.assertNotIn(secret, dump, "审计里出现了不该记录的内容: %s" % secret)
+
+        # 按 action 过滤
+        st, js = self.community.get("/api/console/audit?elder_id=%d&action=ack.create" % eid)
+        self.assertEqual(st, 200)
+        self.assertTrue(js["items"])
+        self.assertTrue(all(x["action"] == "ack.create" for x in js["items"]))
+        self.assertTrue(all(x["at_local"] for x in js["items"]))
+
+    def test_41_audit_access_requires_community_role(self):
+        st, js = self.elder.get("/api/console/audit")
+        self.assertEqual(st, 403, js)
+        st, js = self.family.get("/api/console/audit")
+        self.assertEqual(st, 403, js)
+        st, js = Client().get("/api/console/audit")
+        self.assertEqual(st, 401, js)
+        st, js = self.community.get("/api/console/audit?limit=5")
+        self.assertEqual(st, 200)
+        self.assertLessEqual(len(js["items"]), 5)
+
+    def test_42_audit_records_duplicate_sos_and_escalation(self):
+        eid, fam = self.new_elder("A10", "13900000042")
+        st, js = fam.post("/api/sos", {"reason": "测试：重复审计"})
+        aid = js["alert_id"]
+        st, js = fam.post("/api/sos", {"reason": "测试：重复审计2"})
+        self.assertTrue(js["deduplicated"])
+        items = self._audit(eid)
+        dup = [a for a in items if a["action"] == "sos.duplicate"]
+        self.assertEqual(len(dup), 1)
+        self.assertEqual(dup[0]["target_id"], aid)
+        self.assertEqual(dup[0]["result"], "merged")
+
+        eid2, fam2 = self.new_elder("A11", "13900000043")
+        st, js = fam2.post("/api/sos", {"reason": "测试：升级审计"})
+        aid2 = js["alert_id"]
+        old = (db.now_dt() - timedelta(seconds=300)).strftime("%Y-%m-%d %H:%M:%S")
+        db.ex("UPDATE alerts SET raised_at=? WHERE id=?", (old, aid2))
+        jobs.scan_ack_timeouts()
+        items2 = self._audit(eid2)
+        esc = [a for a in items2 if a["action"] == "escalation.timeout"]
+        self.assertEqual(len(esc), 1)
+        self.assertEqual(esc[0]["target_id"], aid2)
+        self.assertEqual(esc[0]["result"], "marked")
+        self.assertIn("only_marked=1", esc[0]["detail"])
+        self.assertNotIn("已通知到", str(items2))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

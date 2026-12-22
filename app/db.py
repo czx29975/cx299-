@@ -296,6 +296,24 @@ CREATE TABLE IF NOT EXISTS alert_acks (
   UNIQUE (alert_id, audience)
 );
 CREATE INDEX IF NOT EXISTS idx_acks_alert ON alert_acks(alert_id, id);
+
+/* 操作审计（M5）：谁、何时（UTC ISO8601）、做了什么、结果；不存密码/验证码/分享码/病情原文 */
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  at          TEXT NOT NULL,
+  actor_id    INTEGER,
+  actor_name  TEXT,
+  actor_role  TEXT,
+  action      TEXT NOT NULL,
+  target_type TEXT,
+  target_id   INTEGER,
+  elder_id    INTEGER,
+  result      TEXT,
+  detail      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_logs(at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_logs(target_type, target_id);
 """
 
 # 老表补列（SQLite 不支持 IF NOT EXISTS 的 ADD COLUMN）
