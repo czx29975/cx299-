@@ -1,0 +1,75 @@
+<Slide style={{
+  width: 1280, height: 720, padding: 60,
+  background: '#1C1411', position: 'relative', overflow: 'hidden',
+}}>
+
+  {/* 页眉 */}
+  <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Box style={{ width: 20, height: 1, background: '#6B5B54' }} />
+    <Text style={{ fontSize: 13, color: '#8E8581', letterSpacing: 3 }}>边界</Text>
+  </Box>
+
+  {/* 标题 */}
+  <Text style={{
+    fontFamily: 'Noto Serif SC', fontSize: 56, fontWeight: 'bold',
+    color: '#FEFCF8', lineHeight: 1.25, marginTop: 22, letterSpacing: 2,
+  }}>它不完美，但它真的在跑。</Text>
+
+  {/* 两栏 */}
+  <Box style={{ flexDirection: 'row', marginTop: 62 }}>
+
+    {/* 左：不做 */}
+    <Box style={{ width: 470, gap: 22 }}>
+      <Text style={{ fontSize: 18, color: '#8E8581', letterSpacing: 2 }}>它不做</Text>
+      {[
+        { h: '不诊断、不开药、不调剂量', d: '这是医疗器械的边界，不是软件能绕过去的。' },
+        { h: '不代替 110 / 120', d: '直接报警要专线资质与合作，任何软件都做不到，说过能做到的是骗子。' },
+        { h: '不代替真人上门', d: 'AI 值守只接单、通知、留痕；谁到场、谁负责，得人来定。' },
+      ].map(function (it, i) {
+        return (
+          <Box key={i} style={{ gap: 5 }}>
+            <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#D8CDC4', lineHeight: 1.45 }}>{it.h}</Text>
+            <Text style={{ fontSize: 15, color: '#8E8581', lineHeight: 1.7 }}>{it.d}</Text>
+          </Box>
+        );
+      })}
+    </Box>
+
+    {/* 分隔 */}
+    <Box style={{ width: 1, background: '#3A302B', marginLeft: 52, marginRight: 52 }} />
+
+    {/* 右：接下来 */}
+    <Box style={{ flex: 1, gap: 22 }}>
+      <Text style={{ fontSize: 18, color: '#C9A96E', letterSpacing: 2 }}>接下来</Text>
+      {[
+        { h: '接上短信与语音网关', d: '现在验证码只打在服务端窗口，外呼记 not-configured——流程通，通道没通。' },
+        { h: '找一个社区小范围试点', d: '二十户、跑三个月，把误报和漏报都跑出来，比加功能重要。' },
+        { h: '接硬件跌倒检测', d: '浏览器听声有边界，雷达或可穿戴才是真正无感的「发现」。' },
+      ].map(function (it, i) {
+        return (
+          <Box key={i} style={{ gap: 5 }}>
+            <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#FEFCF8', lineHeight: 1.45 }}>{it.h}</Text>
+            <Text style={{ fontSize: 15, color: '#BBB0AD', lineHeight: 1.7 }}>{it.d}</Text>
+          </Box>
+        );
+      })}
+    </Box>
+
+  </Box>
+
+  {/* 底部：地址与落款 */}
+  <Box style={{
+    position: 'absolute', left: 60, right: 60, top: 620,
+    flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between',
+    borderTop: '1px solid #3A302B', paddingTop: 22,
+  }}>
+    <Box style={{ gap: 6 }}>
+      <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>现在就能打开</Text>
+      <Text style={{ fontSize: 18, color: '#C9A96E', letterSpacing: 0.5 }}>
+        anyu-elder-care.app.workbuddy.host
+      </Text>
+    </Box>
+    <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>安语 · 2026</Text>
+  </Box>
+
+</Slide>

@@ -277,9 +277,40 @@ def provider_ready():
     return False
 
 
+# 隧道（cloudflared 等）把本机服务开到外网时，由 tunnel.py 写入这个标记。
+# 只要标记在，就按公网环境处理：不回显验证码、不发不想发的那条短信。
+TUNNEL_FLAG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", ".tunnel_open")
+
+
+def tunnel_open():
+    try:
+        return os.path.exists(TUNNEL_FLAG)
+    except Exception:
+        return False
+
+
 def _public_mode():
     """是否运行在公网托管环境（此时禁止把验证码回显到页面）。"""
-    return bool(os.environ.get("PORT")) or os.environ.get("ANYU_CLOUD") in ("1", "true", "yes")
+    if os.environ.get("PORT") or os.environ.get("ANYU_CLOUD") in ("1", "true", "yes"):
+        return True
+    return tunnel_open()
+
+
+_LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+
+def dev_code_allowed(real_ip="", forwarded=False):
+    """能不能把验证码直接回给调用方（只给本机自测用）。
+
+    三个条件同时满足才行：不在公网模式、不是经代理/隧道转发来的（带
+    X-Forwarded-For 一律不算）、TCP 对端确实是本机回环地址。
+    只要有一条不满足，就按"没配网关 → 拒绝下发"处理。
+    """
+    if _public_mode():
+        return False
+    if forwarded:
+        return False
+    return str(real_ip or "") in _LOOPBACK
 
 
 def status():
@@ -452,8 +483,13 @@ def _mask(phone):
     return p[:3] + "****" + p[-4:] if len(p) == 11 else p
 
 
-def send_code(phone, scene, ip=""):
-    """发一条验证码。成功返回 dev_code 的场景只有"没配网关"的本地自测模式。"""
+def send_code(phone, scene, ip="", dev_code_ok=None):
+    """发一条验证码。成功返回 dev_code 的场景只有"没配网关 + 本机回环"的本地自测模式。
+
+    dev_code_ok 由调用方按真实连接来源算好（见 dev_code_allowed）；不传则按 ip 判断。
+    """
+    if dev_code_ok is None:
+        dev_code_ok = dev_code_allowed(ip)
     if scene not in SCENES:
         return {"ok": False, "error": "场景无效"}
     ok, reason, phone = check_phone(phone)
@@ -485,12 +521,13 @@ def send_code(phone, scene, ip=""):
         return {"ok": True, "channel": "gateway", "ttl": CODE_TTL,
                 "message": "验证码已发送到 %s，5 分钟内有效" % _mask(phone)}
 
-    # 没配网关：码只打到服务端窗口，方便本机自测；界面会明确提示"未接入网关"
-    if _public_mode():
-        # 公网环境下绝不能把验证码回给页面，否则谁都能用任意号码注册
-        print("[sms] 托管环境未配置网关，拒绝下发验证码（%s）" % _mask(phone), flush=True)
+    # 没配网关：只有本机回环请求才把码打到窗口；其余一律拒绝，绝不回显
+    if not dev_code_ok:
+        # 公网/隧道/非回环来源绝不能把验证码回给页面，否则谁都能用任意号码注册
+        why = "隧道外网模式" if tunnel_open() else ("托管环境" if _public_mode() else "非本机来源")
+        print("[sms] %s未配置网关，拒绝下发验证码（%s）" % (why, _mask(phone)), flush=True)
         _log_send(phone, scene, "console", False, "no-gateway",
-                  "托管环境未配置短信网关，已拒绝下发", ip)
+                  "%s未配置短信网关，已拒绝下发" % why, ip)
         return {"ok": False, "channel": "none",
                 "error": "系统还没接入短信网关，暂时收不到验证码。请用密码登录，或联系社区协助。"}
     print("[sms] 未配置短信网关，%s 的%s验证码：%s" % (_mask(phone), SCENES[scene], code), flush=True)

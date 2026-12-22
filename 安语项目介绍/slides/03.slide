@@ -1,0 +1,92 @@
+<Slide style={{
+  width: 1280, height: 720, padding: 60,
+  background: '#FEFCF8', position: 'relative',
+}}>
+
+  {/* 页眉 */}
+  <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Box style={{ width: 20, height: 1, background: '#4E6E66' }} />
+    <Text style={{ fontSize: 14, color: '#4E6E66', letterSpacing: 3 }}>产品</Text>
+  </Box>
+
+  {/* 标题 */}
+  <Text style={{
+    fontSize: 38, fontWeight: 'bold', color: '#33241F',
+    lineHeight: 1.25, marginTop: 18, letterSpacing: 0.5,
+  }}>三个界面，一套数据</Text>
+
+  {/* 主体 */}
+  <Box style={{ flexDirection: 'row', marginTop: 36, gap: 40 }}>
+
+    {/* 左：老人端（主） */}
+    <Box style={{ width: 520 }}>
+      <Image src='assets/ui_elder.png' style={{
+        width: 520, height: 336, objectFit: 'cover',
+        borderRadius: 10, border: '1px solid #E2DEDA',
+      }} />
+      <Box style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12, marginTop: 18 }}>
+        <Text style={{ fontSize: 22, fontWeight: 'bold', color: '#33241F' }}>老人端</Text>
+        <Text style={{ fontSize: 14, color: '#8E8581' }}>主入口 · 不用学</Text>
+      </Box>
+      <Text style={{ fontSize: 17, color: '#503C36', lineHeight: 1.7, marginTop: 8 }}>
+        一个按钮说话，一个按钮求助，三颗药各点一下。
+        <br />
+        认字不多、手指不灵活，也走得通。
+      </Text>
+    </Box>
+
+    {/* 右：两个副端 */}
+    <Box style={{ flex: 1, gap: 40, paddingTop: 4 }}>
+
+      <Box style={{ flexDirection: 'row', gap: 22 }}>
+        <Image src='assets/ui_family.png' style={{
+          width: 262, height: 169, objectFit: 'cover',
+          borderRadius: 8, border: '1px solid #E2DEDA',
+        }} />
+        <Box style={{ flex: 1, gap: 8 }}>
+          <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#33241F' }}>家属端</Text>
+          <Text style={{ fontSize: 16, color: '#503C36', lineHeight: 1.7 }}>
+            告警、用药、血压、留言在一屏里。
+            出事了不用等人转告。
+          </Text>
+        </Box>
+      </Box>
+
+      <Box style={{ flexDirection: 'row', gap: 22 }}>
+        <Image src='assets/ui_console.png' style={{
+          width: 262, height: 169, objectFit: 'cover',
+          borderRadius: 8, border: '1px solid #E2DEDA',
+        }} />
+        <Box style={{ flex: 1, gap: 8 }}>
+          <Text style={{ fontSize: 21, fontWeight: 'bold', color: '#33241F' }}>社区值守台</Text>
+          <Text style={{ fontSize: 16, color: '#503C36', lineHeight: 1.7 }}>
+            红色横幅加警报音，AI 值守先接单，
+            真人再核对。
+          </Text>
+        </Box>
+      </Box>
+
+    </Box>
+  </Box>
+
+  {/* 结论 */}
+  <Box style={{
+    position: 'absolute', left: 60, right: 60, top: 604,
+    flexDirection: 'row', alignItems: 'center', gap: 14,
+  }}>
+    <Box style={{ width: 3, height: 20, background: '#684F48', borderRadius: 2 }} />
+    <Text style={{ fontSize: 18, color: '#33241F', lineHeight: 1.5 }}>
+      三个端读同一份数据库——谁做了什么，另外两边立刻看得见。
+    </Text>
+  </Box>
+
+  {/* 页脚 */}
+  <Box style={{
+    position: 'absolute', left: 60, right: 60, top: 668,
+    flexDirection: 'row', justifyContent: 'space-between',
+  }}>
+    <Text style={{ fontSize: 14, color: '#8E8581' }}>界面为系统实拍，数据来自演示档案</Text>
+    <Text style={{ fontSize: 14, color: '#8E8581' }}>03</Text>
+  </Box>
+
+</Slide>

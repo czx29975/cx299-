@@ -1,0 +1,86 @@
+<Slide style={{
+  width: 1280, height: 720, padding: 60,
+  background: '#FEFCF8', position: 'relative',
+}}>
+
+  {/* 页眉 */}
+  <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+    <Box style={{ width: 20, height: 1, background: '#4E6E66' }} />
+    <Text style={{ fontSize: 14, color: '#4E6E66', letterSpacing: 3 }}>机制</Text>
+  </Box>
+
+  {/* 标题 */}
+  <Text style={{
+    fontSize: 38, fontWeight: 'bold', color: '#33241F',
+    lineHeight: 1.25, marginTop: 18, letterSpacing: 0.5,
+  }}>从「喊救命」到「有人接单」，中间有四步</Text>
+
+  {/* 流程链 */}
+  <Box style={{ flexDirection: 'row', marginTop: 44, height: 300 }}>
+
+    {[
+      { t: '0 秒', n: '01', h: '听见', d: '守护聆听一直开着，听到「救命」「摔倒了」就进入 5 秒倒计时，老人喊一声「没事」即可取消。' },
+      { t: '3 秒', n: '02', h: '建单', d: '工单落库，AI 值守接管并生成处置方案；真人随时可以接手，责任落在具体的人身上。' },
+      { t: '同步', n: '03', h: '通知', d: '每位紧急联系人单独收短信，家属端和值守台同时弹提醒，不需要有人在群里转发。' },
+      { t: '60 秒起', n: '04', h: '外呼', d: '按顺位打电话，60 / 180 / 300 / 600 秒逐级加人，最后转全员循环，直到有人接单。' },
+    ].map(function (s, i) {
+      return (
+        <Box key={i} style={{ flex: 1, flexDirection: 'row' }}>
+
+          <Box style={{ flex: 1, justifyContent: 'space-between' }}>
+            {/* 时间 */}
+            <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Box style={{ width: 7, height: 7, borderRadius: 4, background: '#684F48' }} />
+              <Text style={{ fontSize: 15, color: '#684F48', letterSpacing: 1 }}>{s.t}</Text>
+            </Box>
+
+            {/* 大编号 */}
+            <Text style={{
+              fontFamily: 'Noto Serif SC', fontSize: 52, fontWeight: 'bold',
+              color: '#D8CDC4', lineHeight: 1, letterSpacing: -1,
+            }}>{s.n}</Text>
+
+            {/* 标题 + 说明 */}
+            <Box style={{ gap: 8 }}>
+              <Text style={{ fontSize: 24, fontWeight: 'bold', color: '#33241F', lineHeight: 1.3 }}>{s.h}</Text>
+              <Text style={{ fontSize: 16, color: '#503C36', lineHeight: 1.75 }}>{s.d}</Text>
+            </Box>
+          </Box>
+
+          {i < 3 ? (
+            <Box style={{ width: 52, alignItems: 'center', paddingTop: 4 }}>
+              <svg width={40} height={14} viewBox='0 0 40 14'>
+                <path d='M0 7 H30' stroke='#CFC0B4' strokeWidth='1.4' />
+                <path d='M26 2 L33 7 L26 12' fill='none' stroke='#CFC0B4'
+                      strokeWidth='1.4' strokeLinecap='round' strokeLinejoin='round' />
+              </svg>
+            </Box>
+          ) : null}
+
+        </Box>
+      );
+    })}
+
+  </Box>
+
+  {/* 结论条 */}
+  <Box style={{
+    position: 'absolute', left: 60, right: 60, top: 552,
+    background: '#684F48', borderRadius: 10, padding: '20px 28px',
+    flexDirection: 'row', alignItems: 'center', gap: 16,
+  }}>
+    <Text style={{ fontSize: 19, color: '#FEFCF8', lineHeight: 1.5, letterSpacing: 0.5 }}>
+      只要还没人点「接单」，系统就一直往上叫人；有人接单，立刻停。
+    </Text>
+  </Box>
+
+  {/* 页脚 */}
+  <Box style={{
+    position: 'absolute', left: 60, right: 60, top: 668,
+    flexDirection: 'row', justifyContent: 'space-between',
+  }}>
+    <Text style={{ fontSize: 14, color: '#8E8581' }}>阶梯间隔在 service.py 的 ESCALATION_LADDER 里，可按社区习惯调整</Text>
+    <Text style={{ fontSize: 14, color: '#8E8581' }}>04</Text>
+  </Box>
+
+</Slide>

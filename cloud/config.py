@@ -59,8 +59,12 @@ def load():
         # 在线环境自带 HTTPS，不要再起自签证书端口
         if cfg["server"].get("cloud") or os.environ.get("PORT"):
             cfg["server"]["https_port"] = 0
+        # 测试/多实例：允许用环境变量指定数据库文件，避免动到正式库
+        if os.environ.get("ANYU_DB_PATH"):
+            p = os.environ["ANYU_DB_PATH"]
+        else:
+            p = cfg["server"]["db_path"]
         # 相对路径统一按 app/ 目录解析
-        p = cfg["server"]["db_path"]
         if not os.path.isabs(p):
             cfg["server"]["db_path"] = os.path.normpath(os.path.join(ROOT, p))
         else:

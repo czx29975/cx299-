@@ -25,11 +25,10 @@ import sms
 import duty
 import jobs
 try:
-    import net_info            # 线上地址常量集中在这里
+    import net_info            # 线上地址常量集中在这里（含分享码时由环境变量注入）
 except Exception:              # 上线包里没带这个文件时也不影响启动
     class _NetInfo:
-        ONLINE_URL = (os.environ.get("ANYU_ONLINE_URL")
-                      or "https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH")
+        ONLINE_URL = os.environ.get("ANYU_ONLINE_URL") or ""
     net_info = _NetInfo()
 import service
 
@@ -38,14 +37,18 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
 
-PUBLIC_PAGES = {"/login.html", "/register.html", "/setup.html", "/assets/app.css",
-                "/assets/api.js", "/assets/login.js", "/assets/register.js",
-                "/assets/setup.js", "/favicon.svg"}
+# 不需要登录就能拿到的页面与资源（白名单，未列出的一律 404）
+PUBLIC_PAGES = {"/login.html", "/register.html", "/setup.html",
+                "/favicon.svg", "/manifest.webmanifest", "/sw.js"}
 ROLE_PAGES = {
     "/elder.html": ("elder",),
     "/family.html": ("family",),
     "/console.html": ("community", "admin"),
 }
+# /assets/ 下允许对外提供的静态资源后缀；带 _ 或 . 开头的文件（如 _shot.html）永不对外
+ASSET_EXTS = {".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2"}
+# 这两个角色面向全体老人；其余角色只能碰自己绑定的那位
+GLOBAL_ROLES = ("community", "admin")
 
 # 登录失败节流（进程内即可，重启清零）
 _FAILS = {}
@@ -121,13 +124,76 @@ class Handler(BaseHTTPRequestHandler):
         return u
 
     def need_elder(self, u):
+        """当前账号绑定的老人。没有绑定就拒绝——绝不回退到"第一个老人"。"""
         eid = u.get("elder_id")
         if not eid:
-            eid = db.q1("SELECT id FROM elders ORDER BY id LIMIT 1")
-            eid = eid["id"] if eid else None
+            raise ApiError(403, "这个账号还没有绑定老人档案，请联系社区")
+        if not db.q1("SELECT id FROM elders WHERE id=?", (eid,)):
+            raise ApiError(404, "老人档案不存在")
+        return int(eid)
+
+    def resolve_elder(self, u, requested=None):
+        """解析本次请求作用在哪个老人上，是全部数据隔离的唯一入口。
+
+        - 老人 / 家属：只能是自己绑定的那位。请求里带别人的 elder_id 直接 403；
+          不带则用自己绑定的；没有绑定则 403。
+        - 社区 / 管理员：可以用 requested 指定某位老人（会校验存在）；
+          不指定则返回账号自身的 elder_id（若有），否则 None（表示全体）。
+        """
+        if u["role"] in GLOBAL_ROLES:
+            if requested not in (None, "", 0, "0"):
+                try:
+                    eid = int(requested)
+                except (TypeError, ValueError):
+                    raise ApiError(400, "elder_id 无效")
+                if not db.q1("SELECT id FROM elders WHERE id=?", (eid,)):
+                    raise ApiError(404, "老人档案不存在")
+                return eid
+            own = u.get("elder_id")
+            return int(own) if own else None
+        own = self.need_elder(u)
+        if requested not in (None, "", 0, "0"):
+            try:
+                req = int(requested)
+            except (TypeError, ValueError):
+                raise ApiError(400, "elder_id 无效")
+            if req != own:
+                raise ApiError(403, "无权访问其他老人的数据")
+        return own
+
+    def single_elder(self, u, requested=None):
+        """必须落到某一位老人身上的接口（用药、联系人、留言等）。"""
+        eid = self.resolve_elder(u, requested)
         if not eid:
-            raise ApiError(400, "还没有老人档案，请先完成初始化")
+            raise ApiError(400, "请指定 elder_id")
         return eid
+
+    def scoped_alert(self, aid, u):
+        """取工单并校验归属：别家的工单一律当成不存在（404），避免暴露存在性。"""
+        a = service.get_alert(aid)
+        if not a:
+            raise ApiError(404, "工单不存在")
+        if u["role"] not in GLOBAL_ROLES and int(a["elder_id"]) != self.need_elder(u):
+            raise ApiError(404, "工单不存在")
+        return a
+
+    def scoped_med(self, mid, u):
+        """取用药记录并校验归属。"""
+        row = db.q1("SELECT id,elder_id FROM meds WHERE id=?", (mid,))
+        if not row:
+            raise ApiError(404, "用药不存在")
+        if u["role"] not in GLOBAL_ROLES and int(row["elder_id"]) != self.need_elder(u):
+            raise ApiError(404, "用药不存在")
+        return row
+
+    def scoped_contact(self, cid, u):
+        """取联系人并校验归属。"""
+        row = db.q1("SELECT * FROM elder_contacts WHERE id=?", (cid,))
+        if not row:
+            raise ApiError(404, "联系人不存在")
+        if u["role"] not in GLOBAL_ROLES and int(row["elder_id"]) != self.need_elder(u):
+            raise ApiError(404, "联系人不存在")
+        return row
 
     def client_ip(self):
         fwd = self.headers.get("X-Forwarded-For") or ""
@@ -201,6 +267,20 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- 静态页面 ----------
 
+    def _static_allowed(self, path):
+        """白名单：只放行明确列出的页面，以及 /assets/ 下正常的静态资源。"""
+        if path in PUBLIC_PAGES or path in ROLE_PAGES:
+            return True
+        if not path.startswith("/assets/"):
+            return False
+        rel = path[len("/assets/"):]
+        if not rel or "/" in rel or "\\" in rel:
+            return False
+        name = os.path.basename(rel)
+        if name.startswith(("_", ".")):        # 临时页、隐藏文件永不对外
+            return False
+        return os.path.splitext(name)[1].lower() in ASSET_EXTS
+
     def serve_static(self, path):
         if path in ("/", "/index.html"):
             u = self.user()
@@ -225,9 +305,18 @@ class Handler(BaseHTTPRequestHandler):
                 # 还没初始化就先走向导，否则会没有社区账号、也没人管工单
                 return self.redirect("/setup.html")
 
+        # 默认拒绝：不在白名单里的路径（含 _shot.html 之类的调试页、.py、备份文件）一律 404
+        if not self._static_allowed(path):
+            return self._send(404, "页面不存在", "text/plain; charset=utf-8")
+
         rel = path.lstrip("/")
-        full = os.path.normpath(os.path.join(WEB, rel))
-        if not full.startswith(WEB) or not os.path.isfile(full):
+        full = os.path.realpath(os.path.join(WEB, rel))
+        web_real = os.path.realpath(WEB)
+        try:
+            inside = os.path.commonpath([web_real, full]) == web_real
+        except ValueError:
+            inside = False
+        if not inside or not os.path.isfile(full):
             return self._send(404, "页面不存在", "text/plain; charset=utf-8")
         ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml"):
@@ -280,12 +369,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/messages":
             u = self.need(("elder", "family"))
-            eid = self.need_elder(u)
+            eid = self.resolve_elder(u, (qs.get("elder_id") or [None])[0])
             return self.json({"ok": True, "items": service.list_messages(eid, 40)})
 
         if path == "/api/meds":
             u = self.need(("elder", "family", "community", "admin"))
-            eid = self.need_elder(u)
+            eid = self.single_elder(u, (qs.get("elder_id") or [None])[0])
             include_off = (qs.get("all") or [""])[0] == "1"
             plan = service.list_meds(eid, include_inactive=include_off)
             today = {m["id"]: m for m in service.meds_today(eid)}
@@ -296,35 +385,42 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/symptoms":
             u = self.need(("elder", "family", "community", "admin"))
-            eid = self.need_elder(u) if u["role"] != "admin" else None
-            limit = int((qs.get("limit") or ["20"])[0])
-            if u["role"] == "community":
-                rows = db.q("SELECT s.*, e.display AS elder_name FROM symptoms s"
-                            " JOIN elders e ON e.id=s.elder_id ORDER BY s.id DESC LIMIT ?",
-                            (limit,))
+            try:
+                limit = max(1, min(200, int((qs.get("limit") or ["20"])[0])))
+            except ValueError:
+                limit = 20
+            if u["role"] in GLOBAL_ROLES:
+                eid = self.resolve_elder(u, (qs.get("elder_id") or [None])[0])
+                if eid:
+                    rows = service.list_symptoms(eid, limit)
+                else:
+                    rows = db.q("SELECT s.*, e.display AS elder_name FROM symptoms s"
+                                " JOIN elders e ON e.id=s.elder_id ORDER BY s.id DESC LIMIT ?",
+                                (limit,))
             else:
-                rows = service.list_symptoms(eid, limit)
+                rows = service.list_symptoms(
+                    self.resolve_elder(u, (qs.get("elder_id") or [None])[0]), limit)
             return self.json({"ok": True, "items": rows})
 
         if path == "/api/alerts":
             u = self.need()
             status = (qs.get("status") or [""])[0]
-            if u["role"] == "elder":
-                eid = self.need_elder(u)
-                items = service.list_alerts(eid, status or "open")
+            if u["role"] in GLOBAL_ROLES:
+                eid = self.resolve_elder(u, (qs.get("elder_id") or [None])[0])
+                items = service.list_alerts(eid, status or None)
             else:
-                items = service.list_alerts(None, status or None)
+                # 家属 / 老人：只给自家老人的工单，不接受 elder_id 参数改范围
+                eid = self.resolve_elder(u, (qs.get("elder_id") or [None])[0])
+                items = service.list_alerts(eid, status or "open")
             return self.json({"ok": True, "items": items})
 
         if path.startswith("/api/alerts/"):
-            self.need()
+            u = self.need()
             try:
                 aid = int(path.rsplit("/", 1)[1])
             except ValueError:
                 raise ApiError(400, "工单号无效")
-            a = service.get_alert(aid)
-            if not a:
-                raise ApiError(404, "工单不存在")
+            a = self.scoped_alert(aid, u)
             a["events"] = service.alert_events(aid)
             a["elder"] = service.elder_brief(a["elder_id"])
             a["calls"] = service.call_logs(aid)
@@ -362,12 +458,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/consents":
             u = self.need(("family", "elder"))
-            eid = self.need_elder(u)
+            eid = self.resolve_elder(u, (qs.get("elder_id") or [None])[0])
             return self.json({"ok": True, "consents": service.consents(eid)})
 
         if path == "/api/contacts":
             u = self.need(("elder", "family", "community", "admin"))
-            eid = int((qs.get("elder_id") or ["0"])[0]) or self.need_elder(u)
+            eid = self.single_elder(u, (qs.get("elder_id") or [None])[0])
             return self.json({"ok": True, "items": service.contacts(eid),
                               "voice_ready": notify.voice_ready()})
 
@@ -478,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/contacts":
             u = self.need(("family", "community", "admin"))
-            eid = int(body.get("elder_id") or 0) or self.need_elder(u)
+            eid = self.single_elder(u, body.get("elder_id"))
             r = service.add_contact(eid, body.get("name"), body.get("relation"),
                                     body.get("phone"), body.get("priority"),
                                     1 if body.get("can_call", True) else 0, body.get("note"))
@@ -493,9 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "请求无效")
             cid = int(parts[2])
             action = parts[3]
-            row = db.q1("SELECT * FROM elder_contacts WHERE id=?", (cid,))
-            if not row:
-                raise ApiError(404, "联系人不存在")
+            row = self.scoped_contact(cid, u)
             eid = row["elder_id"]
             if action == "update":
                 r = service.update_contact(eid, cid, **body)
@@ -526,7 +620,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/meds":
             u = self.need(("family", "community", "admin"))
-            eid = int(body.get("elder_id") or 0) or self.need_elder(u)
+            eid = self.single_elder(u, body.get("elder_id"))
             r = service.add_med(eid, body.get("name"), body.get("dose"),
                                 body.get("time"), body.get("meal"))
             if not r["ok"]:
@@ -535,8 +629,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/meds/") and path.endswith("/update"):
             u = self.need(("family", "community", "admin"))
-            eid = self.need_elder(u)
             mid = int(path.split("/")[3])
+            eid = self.scoped_med(mid, u)["elder_id"]
             r = service.update_med(eid, mid, body.get("name"), body.get("dose"),
                                    body.get("time"), body.get("meal"))
             if not r["ok"]:
@@ -545,8 +639,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/meds/") and path.endswith("/delete"):
             u = self.need(("family", "community", "admin"))
-            eid = self.need_elder(u)
             mid = int(path.split("/")[3])
+            eid = self.scoped_med(mid, u)["elder_id"]
             r = service.deactivate_med(eid, mid)
             if not r["ok"]:
                 raise ApiError(400, r.get("error", "删除失败"))
@@ -554,8 +648,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/meds/") and path.endswith("/confirm"):
             u = self.need(("elder", "family"))
-            eid = self.need_elder(u)
             med_id = int(path.split("/")[3])
+            eid = self.scoped_med(med_id, u)["elder_id"]
             r = service.confirm_med(eid, med_id, source="elder" if u["role"] == "elder" else "family")
             if not r["ok"]:
                 raise ApiError(400, r.get("error", "确认失败"))
@@ -618,7 +712,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/messages":
             u = self.need(("family", "community", "admin", "elder"))
-            eid = int(body.get("elder_id") or 0) or self.need_elder(u)
+            eid = self.single_elder(u, body.get("elder_id"))
             r = service.add_message(eid, u, body.get("text"))
             if not r["ok"]:
                 raise ApiError(400, r.get("error", "发送失败"))
@@ -649,8 +743,13 @@ class Handler(BaseHTTPRequestHandler):
             parts = path.strip("/").split("/")
             if len(parts) < 4:
                 raise ApiError(400, "请求无效")
-            aid = int(parts[2])
+            try:
+                aid = int(parts[2])
+            except ValueError:
+                raise ApiError(400, "工单号无效")
             action = parts[3]
+            # 先确认这张工单属于当前账号能管的那位老人，再谈动作
+            self.scoped_alert(aid, u)
             if action == "accept":
                 r = service.accept_alert(aid, u)
             elif action == "arrive":
@@ -675,7 +774,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/consents":
             u = self.need(("family", "elder"))
-            eid = self.need_elder(u)
+            eid = self.resolve_elder(u, body.get("elder_id"))
             c = service.set_consents(eid, **{k: body[k] for k in
                                              ("share_health", "radar", "location") if k in body})
             return self.json({"ok": True, "consents": c})
@@ -721,10 +820,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, p_reason)
             if db.q1("SELECT id FROM users WHERE phone=?", (phone,)):
                 raise ApiError(400, "这个手机号已经注册过了")
+            eid = body.get("elder_id")
+            if role in ("elder", "family"):
+                if not eid or not db.q1("SELECT id FROM elders WHERE id=?", (eid,)):
+                    raise ApiError(400, "请选择要绑定的老人档案")
             uid = auth.create_user(role, (body.get("name") or "成员").strip(), phone, pwd,
-                                   elder_id=body.get("elder_id"), relation=body.get("relation"))
-            if body.get("elder_id"):
-                service.ensure_contacts(int(body["elder_id"]))
+                                   elder_id=eid, relation=body.get("relation"))
+            if eid:
+                service.ensure_contacts(int(eid))
             return self.json({"ok": True, "user_id": uid})
 
         if path == "/api/users/reset":
@@ -773,7 +876,10 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "这个手机号已经注册过了，直接登录即可")
         if scene in ("login", "reset") and not exists:
             raise ApiError(400, "这个手机号还没有注册，请先注册")
-        r = sms.send_code(p, scene, self.client_ip())
+        real_ip = self.client_address[0] if self.client_address else ""
+        forwarded = bool(self.headers.get("X-Forwarded-For") or self.headers.get("Forwarded"))
+        r = sms.send_code(p, scene, self.client_ip(),
+                          dev_code_ok=sms.dev_code_allowed(real_ip, forwarded))
         if not r.get("ok"):
             raise ApiError(400, r.get("error") or "发送失败")
         log("[sms] %s 向 %s 发送%s验证码（%s）" %
@@ -975,7 +1081,10 @@ def main():
     log("")
     log("  安语 · 居家养老语音助手")
     log("  ----------------------------------------")
-    log("  线上：  %s" % net_info.ONLINE_URL)
+    if getattr(net_info, "ONLINE_URL", ""):
+        log("  线上：  %s" % net_info.ONLINE_URL)
+    else:
+        log("  线上：  未配置（设置环境变量 ANYU_ONLINE_URL 或 ANYU_SHARE_CODE 后显示）")
     log("  本机：  http://127.0.0.1:%d/" % http_port)
     for ip in ips:
         log("  局域网：http://%s:%d/" % (ip, http_port))

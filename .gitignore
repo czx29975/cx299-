@@ -27,6 +27,25 @@ app/.tmp_f2/
 output/
 
 # ---------- 上线包、隧道程序、应用标记 ----------
-cloud/
+# cloud/ 的代码入库（与 app 同步），只有它自己的数据库目录不入库
+cloud/data/
 tools/
 .wbapp_*
+
+# ---------- 测试 / 运行残留 ----------
+*.pyc
+*.log
+*.tmp
+*.bak
+*.orig
+*.db-wal
+*.db-shm
+.pytest_cache/
+外网地址.txt
+.slidep/
+.cache/
+
+# ---------- 含分享码的本机快捷方式 / 二维码，不入库 ----------
+访问安语.url
+访问二维码.png
+image.png

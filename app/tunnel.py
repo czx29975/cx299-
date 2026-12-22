@@ -10,6 +10,11 @@
 
 注意：这是 Cloudflare 的「快速隧道」，网址每次启动都不一样，窗口关掉就失效。
       需要固定网址得用自己的域名 + Cloudflare 账号，见 README。
+
+安全：隧道一旦建立，服务就暴露在公网。本脚本会在启动通道前写入标记
+      app/data/.tunnel_open，sms 模块看到它立刻切到公网模式、拒绝回显验证码；
+      通道正常退出时删除标记。若进程被强杀留下标记，重启服务前手动删掉即可
+      （标记残留只会让系统更保守，不会泄露验证码）。
 """
 import os
 import re
@@ -21,6 +26,9 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(ROOT)
+sys.path.insert(0, ROOT)
+import sms  # noqa: E402  只用它的 TUNNEL_FLAG 常量，保持一致
+FLAG = sms.TUNNEL_FLAG
 LOCAL = "http://127.0.0.1:8080"
 URL_RE = re.compile(r"https://[a-z0-9][a-z0-9-]*\.trycloudflare\.com")
 OUT_FILE = os.path.join(PROJ, "外网地址.txt")
@@ -38,6 +46,20 @@ def find_cloudflared():
             return p
     from shutil import which
     return which("cloudflared")
+
+
+def mark_open():
+    """告诉正在运行的服务：现在有公网入口，禁止回显验证码。"""
+    os.makedirs(os.path.dirname(FLAG), exist_ok=True)
+    with open(FLAG, "w", encoding="utf-8") as f:
+        f.write("tunnel opened at %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+
+
+def mark_closed():
+    try:
+        os.remove(FLAG)
+    except OSError:
+        pass
 
 
 def server_ok():
@@ -69,7 +91,9 @@ def main():
 
     print("")
     print("  正在建立外网通道，通常 5~15 秒…（窗口别关，关了网址就失效）")
+    print("  [安全] 外网模式已开启：验证码不再回显到页面，只能走已配置的短信网关。")
     print("")
+    mark_open()
 
     proc = subprocess.Popen(
         [exe, "tunnel", "--url", LOCAL, "--no-autoupdate"],
@@ -130,6 +154,7 @@ def main():
             proc.terminate()
         except Exception:
             pass
+        mark_closed()
     return 0
 
 

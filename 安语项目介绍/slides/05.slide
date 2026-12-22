@@ -1,0 +1,114 @@
+<Slide style={{
+  width: 1280, height: 720, padding: 60,
+  background: '#FEFCF8',
+}}>
+
+  <Box style={{ flexDirection: 'row', height: 600, gap: 48 }}>
+
+    {/* 左：深色标题块 */}
+    <Box style={{
+      width: 366, height: '100%', background: '#1C1411',
+      borderRadius: 14, padding: 34, justifyContent: 'space-between',
+    }}>
+      <Box style={{ gap: 6 }}>
+        <Box style={{ width: 20, height: 1, background: '#6B5B54' }} />
+        <Text style={{ fontSize: 13, color: '#8E8581', letterSpacing: 3, marginTop: 10 }}>技术</Text>
+      </Box>
+
+      <Box style={{ gap: 20 }}>
+        <Text style={{
+          fontFamily: 'Noto Serif SC', fontSize: 52, fontWeight: 'bold',
+          color: '#FEFCF8', lineHeight: 1.2, letterSpacing: 2,
+        }}>零依赖</Text>
+        <Text style={{ fontSize: 16, color: '#BBB0AD', lineHeight: 1.8 }}>
+          一个 Python 进程、一个 SQLite 文件。
+          装好 Python 双击就能跑，不需要数据库服务器，也不需要 Docker。
+        </Text>
+      </Box>
+
+      <Box style={{ gap: 6 }}>
+        <Box style={{ width: 40, height: 1, background: '#4A3C36', marginBottom: 10 }} />
+        <Text style={{ fontSize: 13, color: '#8E8581', lineHeight: 1.8 }}>
+          Python 3.10+ ｜ 双击启动
+          <br />
+          断网可用 · 数据留在家里的那台电脑
+        </Text>
+      </Box>
+    </Box>
+
+    {/* 右：数字 + 要点 */}
+    <Box style={{ flex: 1, justifyContent: 'space-between', paddingTop: 6 }}>
+
+      {/* 数字组 */}
+      <Box style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 0 }}>
+
+        <Box style={{ width: 300, gap: 4 }}>
+          <Text style={{
+            fontFamily: 'Noto Serif SC', fontSize: 76, fontWeight: 'bold',
+            color: '#684F48', lineHeight: 1, letterSpacing: -2,
+          }}>4756</Text>
+          <Text style={{ fontSize: 15, color: '#503C36', lineHeight: 1.6 }}>行后端代码 · 不含任何第三方库</Text>
+        </Box>
+
+        <Box style={{ width: 1, height: 60, background: '#E2DEDA' }} />
+
+        <Box style={{ width: 190, paddingLeft: 28, gap: 4 }}>
+          <Text style={{
+            fontFamily: 'Noto Serif SC', fontSize: 48, fontWeight: 'bold',
+            color: '#33241F', lineHeight: 1, letterSpacing: -1,
+          }}>22</Text>
+          <Text style={{ fontSize: 15, color: '#503C36' }}>张数据表</Text>
+        </Box>
+
+        <Box style={{ width: 1, height: 60, background: '#E2DEDA' }} />
+
+        <Box style={{ paddingLeft: 28, gap: 4 }}>
+          <Text style={{
+            fontFamily: 'Noto Serif SC', fontSize: 48, fontWeight: 'bold',
+            color: '#33241F', lineHeight: 1, letterSpacing: -1,
+          }}>54</Text>
+          <Text style={{ fontSize: 15, color: '#503C36' }}>个接口，按角色逐条校验</Text>
+        </Box>
+
+      </Box>
+
+      {/* 三条要点 */}
+      <Box style={{ gap: 26 }}>
+        {[
+          { h: '模型只出方案，写库由服务端执行',
+            d: '大模型可以建议，但不能直接改数据。它编不出电话号码，也改不了病历。' },
+          { h: '时间统一按东八区算',
+            d: '托管容器默认跑 UTC，不改这一条，所有用药提醒会整体偏 8 小时。' },
+          { h: '公网环境不回显验证码',
+            d: '否则虚拟号拦截形同虚设——任何人都能用任意号码注册进来。' },
+        ].map(function (it, i) {
+          return (
+            <Box key={i} style={{ flexDirection: 'row', gap: 18 }}>
+              <Box style={{
+                width: 22, height: 22, borderRadius: 11, background: '#E3EEF1',
+                alignItems: 'center', justifyContent: 'center', flexDirection: 'row',
+              }}>
+                <Text style={{ fontSize: 12, color: '#4E6E66', fontWeight: 'bold' }}>{i + 1}</Text>
+              </Box>
+              <Box style={{ flex: 1, gap: 4 }}>
+                <Text style={{ fontSize: 19, fontWeight: 'bold', color: '#33241F', lineHeight: 1.4 }}>{it.h}</Text>
+                <Text style={{ fontSize: 16, color: '#503C36', lineHeight: 1.7 }}>{it.d}</Text>
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+
+    </Box>
+  </Box>
+
+  {/* 页脚 */}
+  <Box style={{
+    position: 'absolute', left: 60, right: 60, top: 668,
+    flexDirection: 'row', justifyContent: 'space-between',
+  }}>
+    <Text style={{ fontSize: 14, color: '#8E8581' }}>已在托管环境在线运行，不是本地演示</Text>
+    <Text style={{ fontSize: 14, color: '#8E8581' }}>05</Text>
+  </Box>
+
+</Slide>

@@ -1,0 +1,58 @@
+<Slide style={{
+  width: 1280, height: 720, padding: 60,
+  background: '#1C1411', position: 'relative', overflow: 'hidden',
+}}>
+
+  {/* 声波装饰：呼应 logo 的三根柱子 */}
+  <Box style={{
+    position: 'absolute', right: 104, top: 236,
+    flexDirection: 'row', alignItems: 'center', gap: 14,
+  }}>
+    <Box style={{ width: 3, height: 62, background: '#6B5B54', borderRadius: 2, opacity: 0.55 }} />
+    <Box style={{ width: 3, height: 152, background: '#C9A96E', borderRadius: 2, opacity: 0.75 }} />
+    <Box style={{ width: 3, height: 62, background: '#6B5B54', borderRadius: 2, opacity: 0.55 }} />
+  </Box>
+
+  <Box style={{ height: '100%', justifyContent: 'space-between' }}>
+
+    {/* 品牌行 */}
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <svg width={34} height={34} viewBox='0 0 64 64'>
+        <rect width='64' height='64' rx='18' fill='#2E5A4A' />
+        <path d='M13.4 28.7 32 14.7 50.6 28.7' fill='none' stroke='#F6EFE1'
+              strokeWidth='3.6' strokeLinecap='round' strokeLinejoin='round' />
+        <path d='M21.3 38.7v10.6' stroke='#F6EFE1' strokeWidth='4.4' strokeLinecap='round' opacity='0.78' />
+        <path d='M32 34v20' stroke='#E8C07A' strokeWidth='4.4' strokeLinecap='round' />
+        <path d='M42.7 38.7v10.6' stroke='#F6EFE1' strokeWidth='4.4' strokeLinecap='round' opacity='0.78' />
+      </svg>
+      <Text style={{ fontSize: 20, color: '#FEFCF8', letterSpacing: 4 }}>安语</Text>
+      <Box style={{ width: 1, height: 15, background: '#5A4A43' }} />
+      <Text style={{ fontSize: 13, color: '#8E8581', letterSpacing: 2 }}>居家养老语音助手</Text>
+    </Box>
+
+    {/* 标题组 */}
+    <Box style={{ flex: 1, justifyContent: 'center', gap: 26 }}>
+      <Box style={{ gap: 4 }}>
+        <Text style={{
+          fontFamily: 'LXGW WenKai', fontSize: 88, fontWeight: 'bold',
+          color: '#FEFCF8', lineHeight: 1.22, letterSpacing: 3,
+        }}>说一句话，</Text>
+        <Text style={{
+          fontFamily: 'LXGW WenKai', fontSize: 88, fontWeight: 'bold',
+          color: '#FEFCF8', lineHeight: 1.22, letterSpacing: 3,
+        }}>就有人知道。</Text>
+      </Box>
+      <Text style={{ fontSize: 22, color: '#BBB0AD', lineHeight: 1.6, letterSpacing: 1 }}>
+        老人开口，家属和社区同时知道。
+      </Text>
+    </Box>
+
+    {/* 底部信息 */}
+    <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 24 }}>
+      <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>2026 · 项目介绍</Text>
+      <Box style={{ width: 28, height: 1, background: '#4A3C36' }} />
+      <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>anyu-elder-care.app.workbuddy.host</Text>
+    </Box>
+
+  </Box>
+</Slide>
