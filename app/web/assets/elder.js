@@ -402,6 +402,21 @@
     back.querySelector('#okClose').addEventListener('click', function () { back.remove(); });
   }
 
+  $('#checkinBtn').addEventListener('click', async function () {
+    var btn = this;
+    btn.disabled = true;
+    try {
+      var r = await API.post('/api/checkin', { source: 'button' });
+      var st = (r && r.status) || {};
+      $('#checkinState').textContent = st.checked_in_today ? '今天已签到' : '签到未确认';
+      toast('已记下：今天您很好', 'ok');
+    } catch (err) {
+      toast(err.message || '没记上，请再点一次，或对手机说「我很好」', 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('#sosBtn').addEventListener('click', startSOS);
 
   /* ---------- 留言朗读 ---------- */

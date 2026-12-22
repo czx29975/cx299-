@@ -109,10 +109,16 @@
           <p class="small muted" style="margin-top:.5rem">手机上点一下就直接拨号；电脑上会提示号码。</p>
         </section>
 
+        <section class="card" aria-labelledby="checkinTitle">
+          <div class="card-head"><h2 id="checkinTitle">平安签到</h2><span class="tag" id="checkinState">今天还没签到</span></div>
+          <p class="small muted" style="margin:.2rem 0 .6rem">说一句「我很好」，或点下面的按钮。签到只是让家人知道您确认过了；没签到只代表还没确认。</p>
+          <button class="btn btn-ghost btn-block" id="checkinBtn" type="button">我很好 · 签到</button>
+        </section>
+
         <section class="card sos-card">
           <button class="sos-btn" id="sosBtn" type="button">
             <svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>
-            <span><b>紧急求助</b><small>按一下，3 秒后通知家人和社区</small></span>
+            <span><b>紧急求助</b><small>按一下，3 秒后向系统提交求助</small></span>
           </button>
         </section>
 

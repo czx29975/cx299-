@@ -56,6 +56,12 @@ class SafetyFlow(unittest.TestCase):
         self.assertEqual(st, 200, js)
         return eid, Client().login(phone_family)
 
+    def elder_client(self, eid, phone):
+        st, js = self.community.post("/api/users", {"role": "elder", "name": "老人" + phone[-2:],
+                                                    "phone": phone, "password": PWD, "elder_id": eid})
+        self.assertEqual(st, 200, js)
+        return Client().login(phone)
+
     # ================= M2：SOS 状态机与持久化通知 =================
 
     def test_10_sos_creates_alert_and_persistent_tasks(self):
@@ -522,6 +528,165 @@ class SafetyFlow(unittest.TestCase):
         self.assertEqual(esc[0]["result"], "marked")
         self.assertIn("only_marked=1", esc[0]["detail"])
         self.assertNotIn("已通知到", str(items2))
+
+    # ================= M7：平安签到与守护模式 =================
+
+    def test_50_checkin_via_voice_and_button(self):
+        eid, fam = self.new_elder("C1", "13900006051")
+        self.__class__.c1_eid = eid
+        elder = self.elder_client(eid, "13900006052")
+
+        st, js = elder.post("/api/chat", {"text": "我很好"})
+        self.assertEqual(st, 200, js)
+        self.assertEqual(js["action"]["kind"], "checkin", js)
+        self.assertIn("我记下了", js["reply"])
+        row = db.q1("SELECT * FROM checkins WHERE elder_id=? ORDER BY id DESC LIMIT 1", (eid,))
+        self.assertEqual(row["source"], "voice")
+        self.assertRegex(row["at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+        st, js = elder.post("/api/checkin", {"source": "button"})
+        self.assertEqual(st, 200, js)
+        self.assertTrue(js["status"]["checked_in_today"])
+        self.assertEqual(js["status"]["state"], "done")
+        self.assertIn("已收到", js["status"]["message"])
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM checkins WHERE elder_id=?", (eid,))["n"], 2)
+
+        st, js = fam.get("/api/checkin/status")
+        self.assertEqual(st, 200, js)
+        self.assertTrue(js["checked_in_today"])
+        self.assertRegex(js["last_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+        # 家属不能替老人签到
+        st, js = fam.post("/api/checkin", {})
+        self.assertEqual(st, 403, js)
+        # 老人端页面有「我很好」一键签到，且 SOS 按钮不再承诺"通知家人和社区"
+        html = io.open(U.os.path.join(U.APP, "web", "elder.html"), encoding="utf-8").read()
+        self.assertIn('id="checkinBtn"', html)
+        self.assertIn("我很好 · 签到", html)
+        self.assertNotIn("3 秒后通知家人和社区", html)
+
+    def test_51_checkin_schedule_and_missed_notice_wording(self):
+        eid, fam = self.new_elder("C2", "13900006053")
+        elder = self.elder_client(eid, "13900006054")
+        st, js = fam.post("/api/checkin/schedule", {"time": "25:99", "enabled": True})
+        self.assertEqual(st, 400, js)
+        st, js = fam.post("/api/checkin/schedule", {"time": "00:01", "enabled": True})
+        self.assertEqual(st, 200, js)
+        ci = js["checkin"]
+        self.assertTrue(ci["enabled"])
+        self.assertEqual(ci["time"], "00:01")
+        self.assertFalse(ci["checked_in_today"])
+        self.assertEqual(ci["state"], "missing")
+        self.assertIn("未确认安全", ci["message"])
+        self.assertIn("不等于发生危险", ci["message"])
+
+        jobs.scan_checkin()
+        rows = db.q("SELECT * FROM alerts WHERE elder_id=? AND source='checkin'", (eid,))
+        self.assertEqual(len(rows), 1)
+        a = rows[0]
+        self.assertEqual(a["level"], "warn")
+        self.assertIn("今日尚未签到确认", a["title"])
+        self.assertIn("未确认安全", a["detail"])
+        self.assertIn("不等于发生危险", a["detail"])
+        self.assertEqual(a["status"], "pending")
+        jobs.scan_checkin()
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alerts WHERE elder_id=? AND source='checkin'",
+                               (eid,))["n"], 1, "同一天不重复建签到提醒")
+
+        st, js = elder.post("/api/checkin", {"source": "button"})
+        self.assertEqual(st, 200, js)
+        self.assertTrue(js["status"]["checked_in_today"])
+
+        # 已经签到的老人不会收到提醒
+        eid2, fam2 = self.new_elder("C3", "13900006055")
+        elder2 = self.elder_client(eid2, "13900006056")
+        fam2.post("/api/checkin/schedule", {"time": "00:01", "enabled": True})
+        elder2.post("/api/checkin", {"source": "voice"})
+        jobs.scan_checkin()
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alerts WHERE elder_id=? AND source='checkin'",
+                               (eid2,))["n"], 0)
+
+    def test_52_guard_mode_pauses_silent_detection_but_not_sos(self):
+        eid, fam = self.new_elder("C4", "13900006057")
+        self.__class__.c4_eid = eid
+        st, js = fam.post("/api/meds", {"name": "测试药C4", "time": "00:01", "dose": "1 片"})
+        self.assertEqual(st, 200, js)
+
+        # 非法模式
+        st, js = fam.post("/api/guard/mode", {"mode": "sleeping"})
+        self.assertEqual(st, 400, js)
+
+        st, js = fam.post("/api/guard/mode", {"mode": "hospital", "note": "住院隐私诊断内容XYZ"})
+        self.assertEqual(st, 200, js)
+        self.assertEqual(js["guard_mode"]["mode"], "hospital")
+        self.assertTrue(js["guard_mode"]["silent_detection_paused"])
+        self.assertIn("SOS", js["quiet"])
+
+        # 住院期间：用药超时扫描不误报
+        jobs.scan_meds()
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alerts WHERE elder_id=? AND source='med'",
+                               (eid,))["n"], 0)
+        # 但 SOS 不受守护模式影响，照样建单
+        st, js = fam.post("/api/sos", {"reason": "测试：住院期间求助"})
+        self.assertEqual(st, 200, js)
+        self.assertFalse(js["deduplicated"])
+        self.assertTrue(db.q1("SELECT id FROM alerts WHERE id=? AND level='sos'", (js["alert_id"],)))
+
+        # 恢复正常后，用药超时提醒照常工作（证明前面的"不报"是模式生效，不是功能坏了）
+        st, js = fam.post("/api/guard/mode", {"mode": "normal"})
+        self.assertEqual(st, 200, js)
+        jobs.scan_meds()
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alerts WHERE elder_id=? AND source='med'",
+                               (eid,))["n"], 1)
+
+        # 外出期间不建签到提醒；恢复 normal 后补建
+        eid2, fam2 = self.new_elder("C5", "13900006058")
+        fam2.post("/api/checkin/schedule", {"time": "00:01", "enabled": True})
+        st, js = fam2.post("/api/guard/mode", {"mode": "away"})
+        self.assertEqual(st, 200, js)
+        jobs.scan_checkin()
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alerts WHERE elder_id=? AND source='checkin'",
+                               (eid2,))["n"], 0)
+        fam2.post("/api/guard/mode", {"mode": "normal"})
+        jobs.scan_checkin()
+        self.assertEqual(db.q1("SELECT COUNT(*) n FROM alerts WHERE elder_id=? AND source='checkin'",
+                               (eid2,))["n"], 1)
+
+    def test_53_guard_auth_and_audit_without_private_note(self):
+        eid = self.c4_eid
+        eid_other, fam_other = self.new_elder("C6", "13900006059")
+        # 别家家属不能查看/设置
+        st, js = fam_other.get("/api/checkin/status?elder_id=%d" % eid)
+        self.assertEqual(st, 403, js)
+        st, js = fam_other.post("/api/guard/mode", {"elder_id": eid, "mode": "paused"})
+        self.assertEqual(st, 403, js)
+        st, js = fam_other.get("/api/guard/mode?elder_id=%d" % eid)
+        self.assertEqual(st, 403, js)
+        # 老人本人不能自己改守护模式
+        elder = self.elder_client(eid_other, "13900006060")
+        st, js = elder.post("/api/guard/mode", {"mode": "paused"})
+        self.assertEqual(st, 403, js)
+        # 匿名
+        st, js = Client().get("/api/checkin/status")
+        self.assertEqual(st, 401, js)
+        # 社区可查
+        st, js = self.community.get("/api/guard/mode?elder_id=%d" % eid)
+        self.assertEqual(st, 200, js)
+        self.assertEqual(js["guard_mode"]["mode"], "normal")
+
+        # 审计：有 guard_mode.change，且不含住院备注原文
+        st, js = self.community.get("/api/console/audit?elder_id=%d&action=guard_mode.change" % eid)
+        self.assertEqual(st, 200, js)
+        changes = js["items"]
+        self.assertGreaterEqual(len(changes), 2)
+        self.assertTrue(all("from=" in (c["detail"] or "") and "to=" in (c["detail"] or "")
+                            for c in changes))
+        self.assertNotIn("住院隐私诊断内容XYZ", str(changes))
+
+        # 签到也有审计
+        st, js = self.community.get("/api/console/audit?elder_id=%d&action=checkin.create" % self.c1_eid)
+        self.assertEqual(st, 200)
+        self.assertTrue(js["items"])
+        self.assertTrue(all(x["detail"] and "source=" in x["detail"] for x in js["items"]))
 
 
 if __name__ == "__main__":

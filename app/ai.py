@@ -430,6 +430,10 @@ def local_intent(elder_id, text):
     if re.search(r"孤单|闷|没意思|睡不着", t):
         return "%s，我陪您说说话。今天有没有哪儿不舒服？" % disp, none
 
+    if re.search(r"我很好|我挺好|我没事|好着呢|一切都好|我还行", t):
+        r = service.checkin(elder_id, source="voice")
+        return "好，我记下了：今天您说「我很好」。", {"ok": True, "kind": "checkin", "at": r["at"]}
+
     if re.search(r"谢谢|知道了|好的", t):
         return "哎，好。", none
 

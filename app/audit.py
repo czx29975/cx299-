@@ -17,6 +17,7 @@ ACTIONS = (
     "escalation.timeout",
     "guard_mode.change",
     "checkin.create",
+    "checkin.schedule.change",
 )
 
 _PHONE_RE = re.compile(r"1\d{10}")

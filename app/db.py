@@ -315,6 +315,27 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_logs(at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_logs(target_type, target_id);
+
+/* 平安签到（M7）：老人说/点「我很好」；未签到只表示未确认安全 */
+CREATE TABLE IF NOT EXISTS checkins (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  elder_id INTEGER NOT NULL REFERENCES elders(id),
+  at       TEXT NOT NULL,            -- UTC ISO8601
+  source   TEXT NOT NULL DEFAULT 'button',
+  note     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_checkins_elder ON checkins(elder_id, at DESC);
+
+/* 守护模式（M7）：normal/away/hospital/paused；非 normal 时暂停静默检测，SOS 不受影响 */
+CREATE TABLE IF NOT EXISTS guard_modes (
+  elder_id        INTEGER PRIMARY KEY REFERENCES elders(id),
+  mode            TEXT NOT NULL DEFAULT 'normal'
+                  CHECK (mode IN ('normal','away','hospital','paused')),
+  note            TEXT,
+  updated_at      TEXT NOT NULL,
+  updated_by      INTEGER,
+  updated_by_name TEXT
+);
 """
 
 # 老表补列（SQLite 不支持 IF NOT EXISTS 的 ADD COLUMN）
@@ -333,6 +354,9 @@ MIGRATIONS = [
     ("alerts", "escalation_state", "TEXT"),
     ("alerts", "escalated_at", "TEXT"),
     ("alerts", "close_result", "TEXT"),
+    # M7：签到计划
+    ("elders", "checkin_time", "TEXT"),
+    ("elders", "checkin_enabled", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

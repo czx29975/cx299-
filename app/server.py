@@ -355,6 +355,17 @@ class Handler(BaseHTTPRequestHandler):
             u = self.need()
             return self.json({"ok": True, "user": u})
 
+        if path == "/api/checkin/status":
+            u = self.need(("elder", "family", "community", "admin"))
+            eid = self.single_elder(u, (qs.get("elder_id") or [None])[0])
+            return self.json({"ok": True, **service.checkin_status(eid),
+                              "guard_mode": service.guard_mode(eid)})
+
+        if path == "/api/guard/mode":
+            u = self.need(("elder", "family", "community", "admin"))
+            eid = self.single_elder(u, (qs.get("elder_id") or [None])[0])
+            return self.json({"ok": True, "guard_mode": service.guard_mode(eid)})
+
         if path == "/api/capabilities":
             self.need()
             c = notify_tasks.capability()
@@ -834,6 +845,30 @@ class Handler(BaseHTTPRequestHandler):
             c = service.set_consents(eid, **{k: body[k] for k in
                                              ("share_health", "radar", "location") if k in body})
             return self.json({"ok": True, "consents": c})
+
+        if path == "/api/checkin":
+            u = self.need(("elder",))
+            eid = self.need_elder(u)
+            r = service.checkin(eid, source=(body.get("source") or "button"),
+                                note=body.get("note") or "")
+            return self.json({"ok": True, **r, "status": service.checkin_status(eid)})
+
+        if path == "/api/checkin/schedule":
+            u = self.need(("family", "community", "admin"))
+            eid = self.single_elder(u, body.get("elder_id"))
+            enabled = bool(body.get("enabled", True))
+            r = service.set_checkin_schedule(eid, body.get("time"), enabled, u)
+            if not r["ok"]:
+                raise ApiError(400, r.get("error", "保存失败"))
+            return self.json({"ok": True, "checkin": r["checkin"]})
+
+        if path == "/api/guard/mode":
+            u = self.need(("family", "community", "admin"))
+            eid = self.single_elder(u, body.get("elder_id"))
+            r = service.set_guard_mode(eid, body.get("mode"), u, body.get("note") or "")
+            if not r["ok"]:
+                raise ApiError(400, r.get("error", "设置失败"))
+            return self.json({"ok": True, "guard_mode": r["guard_mode"], "quiet": r["quiet"]})
 
         if path == "/api/llm/config":
             self.need(("community", "admin"))

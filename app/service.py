@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 import audit
 import db
 import notify
+import timefmt
 
 
 # ---------------- 基础 ----------------
@@ -787,6 +788,112 @@ def escalate_alert(alert_id, note):
                            "title": "仍未处理：" + (a["title"] or ""),
                            "detail": note, "raised_at": db.now()},
                           elder(a["elder_id"]) or {}, alert_id)
+
+
+# ---------------- 平安签到与守护模式（M7） ----------------
+
+GUARD_MODES = ("normal", "away", "hospital", "paused")
+GUARD_LABELS = {"normal": "正常守护", "away": "外出", "hospital": "住院", "paused": "暂停守护"}
+
+
+def guard_mode(elder_id):
+    row = db.q1("SELECT * FROM guard_modes WHERE elder_id=?", (elder_id,))
+    if row:
+        row["label"] = GUARD_LABELS.get(row["mode"], row["mode"])
+        row["silent_detection_paused"] = row["mode"] != "normal"
+        return row
+    return {"elder_id": elder_id, "mode": "normal", "label": GUARD_LABELS["normal"],
+            "note": None, "updated_at": None, "updated_by": None, "updated_by_name": None,
+            "silent_detection_paused": False}
+
+
+def guard_silent_paused(elder_id):
+    """非 normal 模式（外出/住院/暂停守护）下静默检测不误报；SOS 建单永远不走这个判断。"""
+    r = db.q1("SELECT mode FROM guard_modes WHERE elder_id=?", (elder_id,))
+    return bool(r and r["mode"] != "normal")
+
+
+def set_guard_mode(elder_id, mode, user, note=""):
+    mode = (mode or "").strip()
+    if mode not in GUARD_MODES:
+        return {"ok": False, "error": "模式无效（只能是 normal / away / hospital / paused）"}
+    before = guard_mode(elder_id)["mode"]
+    note = (note or "").strip()[:80]
+    now = timefmt.utc_now_iso()
+    db.ex("INSERT INTO guard_modes(elder_id,mode,note,updated_at,updated_by,updated_by_name)"
+          " VALUES(?,?,?,?,?,?) ON CONFLICT(elder_id) DO UPDATE SET mode=excluded.mode,"
+          " note=excluded.note, updated_at=excluded.updated_at,"
+          " updated_by=excluded.updated_by, updated_by_name=excluded.updated_by_name",
+          (elder_id, mode, note, now, user.get("id") if user else None,
+           user.get("name") if user else None))
+    # 审计只记状态迁移，不含 note（可能写住院原因等健康信息）
+    audit.log("guard_mode.change", actor=user, target_type="elder", target_id=elder_id,
+              elder_id=elder_id, result="ok", detail="from=%s to=%s" % (before, mode))
+    return {"ok": True, "guard_mode": guard_mode(elder_id),
+            "quiet": "静默检测已暂停；SOS 求助不受影响" if mode != "normal" else "静默检测恢复正常"}
+
+
+def checkin(elder_id, source="button", note=""):
+    source = source if source in ("voice", "button") else "button"
+    now = timefmt.utc_now_iso()
+    cid = db.ex("INSERT INTO checkins(elder_id,at,source,note) VALUES(?,?,?,?)",
+                (elder_id, now, source, (note or "").strip()[:80] or None))
+    audit.log("checkin.create", actor=None, target_type="elder", target_id=elder_id,
+              elder_id=elder_id, result="ok", detail="source=%s" % source)
+    return {"ok": True, "id": cid, "at": now}
+
+
+def last_checkin(elder_id):
+    return db.q1("SELECT * FROM checkins WHERE elder_id=? ORDER BY id DESC LIMIT 1", (elder_id,))
+
+
+def _beijing_today():
+    from datetime import datetime as _dt
+    import timefmt
+    return _dt.now(timefmt.BEIJING).strftime("%Y-%m-%d")
+
+
+def _beijing_date_of(iso):
+    import timefmt
+    dt = timefmt.parse_iso(iso)
+    return dt.astimezone(timefmt.BEIJING).strftime("%Y-%m-%d") if dt else None
+
+
+def checked_in_today(elder_id):
+    last = last_checkin(elder_id)
+    return bool(last and _beijing_date_of(last["at"]) == _beijing_today())
+
+
+def checkin_status(elder_id):
+    """未签到只表示「未确认安全」，绝不等于「发生危险」。"""
+    e = elder(elder_id) or {}
+    enabled = bool(e.get("checkin_enabled"))
+    tm = e.get("checkin_time") or ""
+    last = last_checkin(elder_id)
+    done = checked_in_today(elder_id)
+    if done:
+        state, msg = "done", "今天已收到「我很好」的确认。"
+    elif not enabled or not tm:
+        state, msg = "not_configured", "还没有设置签到时间；未签到不代表任何结论。"
+    else:
+        state, msg = "missing", "今天还没有收到签到确认：这只表示「未确认安全」，不等于发生危险。"
+    import timefmt
+    return {"enabled": enabled, "time": tm or None, "last_at": last["at"] if last else None,
+            "last_at_local": timefmt.local_display(last["at"]) if last else None,
+            "last_source": last["source"] if last else None,
+            "checked_in_today": done, "state": state, "message": msg}
+
+
+def set_checkin_schedule(elder_id, time_hhmm, enabled, user=None):
+    tm = (time_hhmm or "").strip()
+    if enabled and not _valid_time(tm):
+        return {"ok": False, "error": "签到时间格式应为 HH:MM"}
+    db.ex("UPDATE elders SET checkin_time=?, checkin_enabled=? WHERE id=?",
+          (tm or None, 1 if enabled else 0, elder_id))
+    audit.log("checkin.schedule.change", actor=user, target_type="elder", target_id=elder_id,
+              elder_id=elder_id, result="ok",
+              detail="enabled=%d time=%s" % (1 if enabled else 0, tm or "-"))
+    return {"ok": True, "checkin": checkin_status(elder_id)}
 
 
 # ---------------- 留言 ----------------
