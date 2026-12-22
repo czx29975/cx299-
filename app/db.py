@@ -260,6 +260,28 @@ CREATE TABLE IF NOT EXISTS bind_codes (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_bind_code ON bind_codes(code);
+
+/* 持久化通知任务（M2）：与 SOS 工单同事务落库；一条 = 一个受众 × 一个通道 */
+CREATE TABLE IF NOT EXISTS notify_tasks (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_id        INTEGER NOT NULL REFERENCES alerts(id),
+  elder_id        INTEGER NOT NULL,
+  audience        TEXT NOT NULL CHECK (audience IN ('family','community')),
+  channel         TEXT NOT NULL CHECK (channel IN ('inapp','sms','wecom')),
+  status          TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending','delivered','failed','skipped')),
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  max_attempts    INTEGER NOT NULL DEFAULT 2,
+  dedupe_key      TEXT NOT NULL UNIQUE,
+  last_error      TEXT,
+  detail          TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  delivered_at    TEXT,
+  next_attempt_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tasks_alert ON notify_tasks(alert_id, id);
+CREATE INDEX IF NOT EXISTS idx_tasks_due ON notify_tasks(status, next_attempt_at);
 """
 
 # 老表补列（SQLite 不支持 IF NOT EXISTS 的 ADD COLUMN）

@@ -8,6 +8,7 @@ from datetime import datetime
 
 import db
 import duty
+import notify_tasks
 import service
 
 _stop = threading.Event()
@@ -175,6 +176,7 @@ def _loop():
     while not _stop.is_set():
         try:
             cleanup_sessions()
+            notify_tasks.process_due()
             scan_meds()
             scan_sos()
             scan_escalation()

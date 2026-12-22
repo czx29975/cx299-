@@ -21,6 +21,7 @@ import auth
 import config
 import db
 import notify
+import notify_tasks
 import sms
 import duty
 import jobs
@@ -424,6 +425,7 @@ class Handler(BaseHTTPRequestHandler):
             a["events"] = service.alert_events(aid)
             a["elder"] = service.elder_brief(a["elder_id"])
             a["calls"] = service.call_logs(aid)
+            a["delivery"] = notify_tasks.summary(aid)
             return self.json({"ok": True, "alert": a})
 
         if path == "/api/family/summary":
@@ -695,11 +697,19 @@ class Handler(BaseHTTPRequestHandler):
             u = self.need(("elder", "family"))
             eid = self.need_elder(u)
             reason = (body.get("reason") or "老人按下求助按钮").strip()[:80]
-            aid = service.create_alert(eid, "sos", "紧急求助：" + reason,
-                                       "由%s发起，已启动三级联动。" % ("老人端" if u["role"] == "elder" else "家属端"),
-                                       source="sos")
-            log("[alert] SOS #%s %s" % (aid, reason))
+            r = service.create_sos(eid, "紧急求助：" + reason,
+                                   "由%s发起；求助已被系统接收，通知任务已落库（不代表已有人接单）。"
+                                   % ("老人端" if u["role"] == "elder" else "家属端"),
+                                   source="sos")
+            aid = r["alert_id"]
+            if not r.get("deduplicated"):
+                notify_tasks.kick(aid)
+            log("[alert] SOS #%s（%s，任务 %s 条）" %
+                (aid, "重复已合并" if r.get("deduplicated") else "新建", r.get("tasks_created", 0)))
             return self.json({"ok": True, "alert_id": aid,
+                              "deduplicated": bool(r.get("deduplicated")),
+                              "tasks_created": r.get("tasks_created", 0),
+                              "delivery": notify_tasks.summary(aid),
                               "sla_seconds": jobs.SOS_ESCALATE_1})
 
         if path == "/api/chat":
@@ -770,6 +780,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, r.get("error", "操作失败"))
             a = service.get_alert(aid)
             a["events"] = service.alert_events(aid)
+            a["delivery"] = notify_tasks.summary(aid)
             return self.json({"ok": True, "alert": a})
 
         if path == "/api/consents":

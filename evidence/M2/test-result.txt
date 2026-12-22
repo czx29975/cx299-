@@ -1,0 +1,20 @@
+===== [1] python tests/test_smoke.py =====
+----------------------------------------------------------------------
+Ran 7 tests in 10.462s
+
+OK
+
+===== [2] python tests/test_safety.py -v =====
+test_10_sos_creates_alert_and_persistent_tasks (__main__.SafetyFlow.test_10_sos_creates_alert_and_persistent_tasks) ... [alert] SOS #1（新建，任务 4 条）
+ok
+test_11_duplicate_sos_deduped (__main__.SafetyFlow.test_11_duplicate_sos_deduped) ... [alert] SOS #1（重复已合并，任务 0 条）
+ok
+test_12_failed_notification_retries_then_fails_with_reason (__main__.SafetyFlow.test_12_failed_notification_retries_then_fails_with_reason) ... [auth] 登录成功 139****0011（family）
+ok
+test_13_transaction_failure_leaves_no_partial_rows (__main__.SafetyFlow.test_13_transaction_failure_leaves_no_partial_rows) ... [auth] 登录成功 139****0012（family）
+ok
+test_14_restart_recovery_processes_pending_tasks (__main__.SafetyFlow.test_14_restart_recovery_processes_pending_tasks) ... C:\Users\CJX\.workbuddy\binaries\python\versions\3.13.12\Lib\ssl.py:517: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x0000024B551FBD30>
+ok
+test_15_family_and_community_tasks_recorded_separately (__main__.SafetyFlow.test_15_family_and_community_tasks_recorded_separately) ... ok
+Ran 6 tests in 9.925s
+OK

@@ -340,19 +340,59 @@ def vital_series(elder_id, days=7):
 
 # ---------------- 告警与工单 ----------------
 
+# 同一老人这段时间内还没被处理的 SOS，视为重复触发，合并到同一张工单
+SOS_DEDUPE_WINDOW_SEC = 120
+
+
+def create_sos(elder_id, title, detail="", source="voice", status="pending"):
+    """创建 SOS 工单 + 持久化通知任务：在同一个 SQLite 事务里落库。
+
+    返回 {"ok": True, "alert_id": int, "deduplicated": bool, "tasks_created": int}
+    * 同一老人存在未结案的 SOS 且距今 <= SOS_DEDUPE_WINDOW_SEC：不再建新单，
+      只在原工单追加一条"重复求助"事件，避免重复轰炸；
+    * 事务中途任何一步失败（包括任务插入）都会整体回滚，不留半成品工单。
+    """
+    import notify_tasks
+    title = (title or "紧急求助").strip()[:120]
+    detail = (detail or "")[:500]
+    now_local = db.now()
+    with db.conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute(
+            "SELECT id, raised_at FROM alerts WHERE elder_id=? AND level='sos'"
+            " AND status IN ('pending','accepted','arrived') ORDER BY id DESC LIMIT 1",
+            (elder_id,)).fetchone()
+        if row is not None:
+            try:
+                age = (db.now_dt() - datetime.strptime(row["raised_at"], "%Y-%m-%d %H:%M:%S")
+                       ).total_seconds()
+            except Exception:
+                age = 0
+            if 0 <= age <= SOS_DEDUPE_WINDOW_SEC:
+                c.execute("INSERT INTO alert_events(alert_id,at,actor,text) VALUES(?,?,?,?)",
+                          (row["id"], now_local, "系统", "重复求助：%d 秒内再次触发，已合并到本工单" % int(age)))
+                return {"ok": True, "alert_id": int(row["id"]), "deduplicated": True,
+                        "tasks_created": 0}
+        cur = c.execute(
+            "INSERT INTO alerts(elder_id,level,title,detail,source,status,raised_at)"
+            " VALUES(?,?,?,?,?,?,?)",
+            (elder_id, "sos", title, detail, source, status, now_local))
+        aid = int(cur.lastrowid)
+        c.execute("INSERT INTO alert_events(alert_id,at,actor,text) VALUES(?,?,?,?)",
+                  (aid, now_local, "系统", "事件触发：" + title))
+        n = notify_tasks.insert_tasks(c, aid, elder_id)
+    return {"ok": True, "alert_id": aid, "deduplicated": False, "tasks_created": n}
+
+
 def create_alert(elder_id, level, title, detail="", source="system", status="pending"):
+    """建单入口：SOS 走同事务的 create_sos；其余等级只写工单与事件。"""
+    if level == "sos":
+        return create_sos(elder_id, title, detail, source, status)["alert_id"]
     aid = db.ex(
         "INSERT INTO alerts(elder_id,level,title,detail,source,status,raised_at)"
         " VALUES(?,?,?,?,?,?,?)",
         (elder_id, level, title, detail, source, status, db.now()))
     add_event(aid, "事件触发：" + title, "系统")
-    if level == "sos":
-        # 紧急求助：立刻推送到所有已配置通道（企业微信/短信/电话…），不阻塞响应
-        notify.send_async({"id": aid, "level": level, "title": title,
-                           "detail": detail, "raised_at": db.now()},
-                          elder(elder_id) or {}, aid)
-        # 同时给每个紧急联系人发短信：群消息可能没人看，短信会响
-        notify.sms_alert_async(aid, elder_id, title, detail)
     return aid
 
 
