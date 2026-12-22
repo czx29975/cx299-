@@ -9,6 +9,7 @@ import config
 
 _init_lock = threading.Lock()
 _initialized = False
+SCHEMA_VERSION = "2"   # M2-M5 新增 notify_tasks / alert_acks / audit_logs 与新列
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
@@ -372,6 +373,9 @@ def init():
                 cols = [r[1] for r in conn.execute("PRAGMA table_info(%s)" % table)]
                 if col not in cols:
                     conn.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, col, decl))
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES('schema_version', ?)"
+                " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (SCHEMA_VERSION,))
             conn.commit()
         _initialized = True
         print("[db] 就绪：%s" % path)

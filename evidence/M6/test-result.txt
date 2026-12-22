@@ -1,0 +1,39 @@
+===== [1] python tests/test_schema_contract.py -v =====
+test_01_tables_and_columns_exist (__main__.SchemaContract.test_01_tables_and_columns_exist) ... ok
+test_02_check_constraints_reject_invalid_enums (__main__.SchemaContract.test_02_check_constraints_reject_invalid_enums) ... ok
+test_03_actual_enum_values_are_within_contract (__main__.SchemaContract.test_03_actual_enum_values_are_within_contract) ... ok
+test_04_time_format_contract (__main__.SchemaContract.test_04_time_format_contract) ... ok
+test_05_migration_is_idempotent_on_legacy_schema (__main__.SchemaContract.test_05_migration_is_idempotent_on_legacy_schema) ... ok
+test_06_backup_and_rollback (__main__.SchemaContract.test_06_backup_and_rollback) ... ok
+Ran 6 tests in 0.809s
+OK
+
+===== [2] python tests/test_smoke.py =====
+Ran 7 tests in 10.524s
+
+OK
+
+===== [3] python tests/test_safety.py（M2-M5 回归）=====
+Ran 20 tests in 27.069s
+
+OK
+
+===== [4] 正式库副本上的迁移演练（原库不动）=====
+-- 迁移前 status --
+数据库：C:\Users\CJX\AppData\Local\Temp/tmp.6H14OrsQle/anyu-copy.db
+表数量：22  schema_version=None（期望 2）
+关键表行数：{'users': 6, 'elders': 2, 'alerts': 22}
+  alerts: id, elder_id, level, title, detail, source, status, raised_at, accepted_at, arrived_at, closed_at, assignee_id, assignee_name, escalated, call_stage, last_call_at
+-- migrate 第 1 次 --
+迁移前备份：C:\Users\CJX\AppData\Local\Temp\tmp.6H14OrsQle\backups\anyu-copy-pre-migrate-20261222-222356.db
+迁移完成：新建表 ['alert_acks', 'audit_logs', 'notify_tasks']；补列 ['alerts.ack_at', 'alerts.ack_by', 'alerts.ack_by_name', 'alerts.ack_by_role', 'alerts.escalation_state', 'alerts.escalated_at', 'alerts.close_result']；schema_version=2
+-- migrate 第 2 次（应无新增）--
+迁移前备份：C:\Users\CJX\AppData\Local\Temp\tmp.6H14OrsQle\backups\anyu-copy-pre-migrate-20261222-222356-1.db
+迁移完成：新建表 无；补列 无；schema_version=2
+-- 表数量/行数核对 --
+数据库：C:\Users\CJX\AppData\Local\Temp/tmp.6H14OrsQle/anyu-copy.db
+表数量：25  schema_version=2（期望 2）
+关键表行数：{'users': 6, 'elders': 2, 'alerts': 22, 'notify_tasks': 0, 'alert_acks': 0, 'audit_logs': 0}
+  alerts: id, elder_id, level, title, detail, source, status, raised_at, accepted_at, arrived_at, closed_at, assignee_id, assignee_name, escalated, call_stage, last_call_at, ack_at, ack_by, ack_by_name, ack_by_role, escalation_state, escalated_at, close_result
+  notify_tasks: id, alert_id, elder_id, audience, channel, status, attempts, max_attempts, dedupe_key, last_error, detail, created_at, updated_at, delivered_at, next_attempt_at
+[safe-delete][SAFE_DELETE_INVALID_PATH] embedded drive prefix is not allowed
