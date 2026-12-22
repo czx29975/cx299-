@@ -1,0 +1,27 @@
+===== [1] 现有冒烟/越权测试：python tests/test_smoke.py =====
+ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 10.015s
+
+OK
+
+===== [2] 干净环境启动验证：python scripts/verify_baseline.py =====
+[1] 服务启动，健康检查: {'ok': True, 'llm': False, 'sms': 'console'}
+[2] 初始化: 200 {'ok': True, 'elder_id': 1}
+[3] 登录 elder     -> 200 elder elder_id=1
+[3] 登录 family    -> 200 family elder_id=1
+[3] 登录 community -> 200 community elder_id=1
+[4] 老人 SOS -> 200 {'ok': True, 'alert_id': 1, 'sla_seconds': 60}
+[5] 家属读取工单 -> 200 status=pending elder_id=1 events=1
+[6] 库内核对: alerts=1 alert_events=1
+[RESULT] baseline=PASS
+[server log tail]
+
+  别的电脑/手机打不开？先以管理员身份运行根目录的「允许局域网访问.cmd」
+
+[setup] 初始化完成：老人 #1，三类账号已创建
+[auth] 登录成功 138****9001（elder）
+[auth] 登录成功 138****9002（family）
+[auth] 登录成功 138****9003（community）
+[alert] SOS #1 基线验证：老人按下求助按钮
