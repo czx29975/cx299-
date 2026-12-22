@@ -389,7 +389,8 @@ def local_intent(elder_id, text):
     if re.search(r"头疼|头痛|头晕|心慌|胸闷|没胃口|不想吃|睡不着|失眠|腿疼|腰疼|关节疼|不舒服|难受|乏力|没力气", t):
         r = service.add_symptom(elder_id, t[:40], None, source="voice")
         if r.get("ok"):
-            return "我记下了，也告诉%s了，让他们回个电话问问您。" % r.get("notified", "家属"), r
+            # 只写入系统内记录：没有短信/电话通道，不能声称"已经告诉家属了"
+            return "我记下了，家属打开页面能看到这条记录。", r
         return "您再说一遍哪儿不舒服？", r
 
     if re.search(r"吃(过|了)|药吃了|吃完", t):

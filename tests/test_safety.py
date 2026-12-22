@@ -3,6 +3,7 @@
 
 运行：python tests/test_safety.py -v
 """
+import io
 import os
 import sys
 import threading
@@ -354,6 +355,88 @@ class SafetyFlow(unittest.TestCase):
         # 不存在的工单
         st, js = self.community.post("/api/alerts/99999/ack", {})
         self.assertEqual(st, 404, js)
+
+    # ================= M4：能力状态、断网提示、文案真实性 =================
+
+    def test_30_capabilities_endpoint_reports_unavailable_channels(self):
+        for cl in (self.elder, self.family, self.community):
+            st, js = cl.get("/api/capabilities")
+            self.assertEqual(st, 200, js)
+            ch = js["channels"]
+            self.assertTrue(ch["inapp"]["available"])
+            for k in ("sms", "voice", "wecom"):
+                self.assertFalse(ch[k]["available"], "%s 未配置却被报告为可用" % k)
+            self.assertEqual(js["delivery_mode"], "inapp_only")
+            self.assertIn("未配置", js["notice"])
+            self.assertIn("不会自动发送短信或拨打电话", js["notice"])
+
+    def test_31_sos_delivery_is_inapp_only_and_has_no_false_claims(self):
+        eid, fam = self.new_elder("E7", "13900000031")
+        st, js = fam.post("/api/sos", {"reason": "测试：能力边界"})
+        self.assertEqual(st, 200, js)
+        aid = js["alert_id"]
+        # 刚返回时可能仍是 pending，等任务跑完再看
+        U.wait_tasks(aid)
+        st, js = fam.get("/api/alerts/%d" % aid)
+        self.assertEqual(st, 200)
+        d = js["alert"]["delivery"]
+        self.assertEqual(d["counts"]["delivered"], 2)     # 只有系统内两条
+        self.assertEqual(d["counts"]["skipped"], 2)       # 短信、企微都没发
+        self.assertFalse(d["channels"]["sms"])
+        self.assertFalse(d["channels"]["voice"])
+        self.assertFalse(d["channels"]["wecom"])
+        dump = str(js)
+        for bad in ("已通知家属", "已经通知", "已送达", "自动通知社区值班"):
+            self.assertNotIn(bad, dump)
+        # 前端文案：老人端必须显式处理断网、失败，且不再声称已通知到人
+        elder_js = U.os.path.join(U.APP, "web", "assets", "elder.js")
+        src = io.open(elder_js, encoding="utf-8").read()
+        self.assertIn("navigator.onLine", src)
+        self.assertIn("没发出去", src)
+        for bad in ("家人和社区值班都收到了", "已经在叫人", "立刻通知家人", "都收到了"):
+            self.assertNotIn(bad, src)
+
+    def test_32_ai_replies_grounded_in_database_state(self):
+        eid, fam = self.new_elder("E8", "13900000032")
+        elder = fam  # 用家属账号也可调 /api/chat? 仅elder角色可调，这里直接建老人账号
+        st, js = self.community.post("/api/users", {"role": "elder", "name": "E8老人",
+                                                    "phone": "13900000033", "password": PWD,
+                                                    "elder_id": eid})
+        self.assertEqual(st, 200, js)
+        elder = Client().login("13900000033")
+        st, js = elder.post("/api/chat", {"text": "我胸口疼"})
+        self.assertEqual(st, 200, js)
+        self.assertEqual(js.get("flash"), "sos", js)
+        reply = js["reply"]
+        self.assertNotIn("叫人来", reply)
+        self.assertIn("还没接通", reply)
+        # 回复对应的是数据库里真实新建的工单
+        aid = js["action"]["alert_id"]
+        self.assertTrue(db.q1("SELECT id FROM alerts WHERE id=? AND elder_id=?", (aid, eid)))
+
+        st, js = elder.post("/api/chat", {"text": "我头疼"})
+        self.assertEqual(st, 200, js)
+        self.assertIn("家属打开页面能看到", js["reply"])
+        self.assertNotIn("已经告诉", js["reply"])
+        self.assertTrue(db.q1("SELECT id FROM symptoms WHERE elder_id=?", (eid,)))
+
+    def test_33_no_unfounded_claim_strings_in_app_code(self):
+        banned = ["已通知家属", "自动通知社区值班与家属", "家人和社区值班都收到了",
+                  "已经在叫人", "立刻通知家人", "已通知到家属", "已有人接单"]
+        hits = []
+        for base, dirs, names in U.os.walk(U.APP):
+            dirs[:] = [d for d in dirs if d not in ("__pycache__", "certs", "data")]
+            for n in names:
+                if not n.endswith((".py", ".js", ".html")):
+                    continue
+                p = U.os.path.join(base, n)
+                txt = io.open(p, encoding="utf-8", errors="replace").read()
+                for line in txt.splitlines():
+                    neg = any(x in line for x in ("不代表", "不等于", "不表示", "并非", "不要", "不宣称"))
+                    for b in banned:
+                        if b in line and not neg:
+                            hits.append("%s: %s" % (p, b))
+        self.assertEqual(hits, [], "发现无依据的已通知/已有人接单文案")
 
 
 if __name__ == "__main__":

@@ -422,14 +422,16 @@
       return;
     }
     if (closeBtn) {
-      var ok = await confirmBox({
-        title: '标记为已处理？', text: '会通知社区这条工单可以结案，并保留处理记录。',
-        ok: '确认已处理'
+      var r2 = await modalForm({
+        title: '记录处理结果并结案',
+        desc: '结案必须填写真实结果（例：已电话联系老人，老人自述无外伤；或社区已上门查看）。',
+        fields: '<div class="field"><label for="cr">处理结果</label><textarea id="cr" data-f="result" placeholder="如实填写你确认到的情况，不要只写“已确认安全”"></textarea></div>',
+        ok: '提交结案'
       });
-      if (!ok) { return; }
+      if (!r2 || !r2.result) { return; }
       try {
-        await API.post('/api/alerts/' + closeBtn.dataset.close + '/close', { note: '家属已确认安全' });
-        toast('已处理', 'ok');
+        await API.post('/api/alerts/' + closeBtn.dataset.close + '/close', { result: r2.result });
+        toast('已提交结案结果', 'ok');
         load();
       } catch (err) { toast(err.message, 'err'); }
     }
@@ -599,6 +601,20 @@
 
   /* ---------- 启动 ---------- */
 
+  async function loadCapabilities() {
+    try {
+      var r = await API.get('/api/capabilities');
+      if (!r || !r.notice || r.delivery_mode === 'full') { return; }
+      var bar = document.createElement('div');
+      bar.id = 'capBanner';
+      bar.setAttribute('role', 'status');
+      bar.style.cssText = 'margin:10px 16px 0;padding:10px 14px;border-radius:10px;background:#FBF3DF;border:1px solid #E4D3A8;color:#6B5220;font-size:13px;line-height:1.6';
+      bar.textContent = '通知能力受限：' + r.notice;
+      var host = document.querySelector('main') || document.body;
+      host.insertBefore(bar, host.firstChild);
+    } catch (e) { /* 能力状态拿不到不影响主流程 */ }
+  }
+
   (async function init() {
     applyA11y();
     try {
@@ -607,6 +623,7 @@
       bindTopbar(me);
     } catch (e) { return; }
     syncNotifyBtn();
+    await loadCapabilities();
     await load(true);
     setInterval(function () { load(false); }, 6000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) { load(false); } });

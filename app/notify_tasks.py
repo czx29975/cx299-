@@ -40,7 +40,11 @@ def capability():
         sms_ready = bool(sms.provider_ready())
     except Exception:
         sms_ready = False
-    return {"inapp": True, "sms": sms_ready, "wecom": wecom}
+    try:
+        voice_ready = bool(notify.voice_ready())
+    except Exception:
+        voice_ready = False
+    return {"inapp": True, "sms": sms_ready, "voice": voice_ready, "wecom": wecom}
 
 
 def default_specs():

@@ -1,0 +1,25 @@
+===== [1] python tests/test_smoke.py =====
+Ran 7 tests in 10.888s
+
+OK
+
+===== [2] python tests/test_safety.py -v（M2-M4 共 17 项）=====
+test_10_sos_creates_alert_and_persistent_tasks (__main__.SafetyFlow.test_10_sos_creates_alert_and_persistent_tasks) ... [alert] SOS #1（新建，任务 4 条）
+test_11_duplicate_sos_deduped (__main__.SafetyFlow.test_11_duplicate_sos_deduped) ... [alert] SOS #1（重复已合并，任务 0 条）
+test_12_failed_notification_retries_then_fails_with_reason (__main__.SafetyFlow.test_12_failed_notification_retries_then_fails_with_reason) ... [auth] 登录成功 139****0011（family）
+test_13_transaction_failure_leaves_no_partial_rows (__main__.SafetyFlow.test_13_transaction_failure_leaves_no_partial_rows) ... [auth] 登录成功 139****0012（family）
+test_14_restart_recovery_processes_pending_tasks (__main__.SafetyFlow.test_14_restart_recovery_processes_pending_tasks) ... [auth] 登录成功 139****0013（family）
+test_15_family_and_community_tasks_recorded_separately (__main__.SafetyFlow.test_15_family_and_community_tasks_recorded_separately) ... ok
+test_20_ack_family_and_community_recorded (__main__.SafetyFlow.test_20_ack_family_and_community_recorded) ... C:\Users\CJX\.workbuddy\binaries\python\versions\3.13.12\Lib\ssl.py:517: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x000001E632637970>
+test_21_duplicate_ack_does_not_overwrite (__main__.SafetyFlow.test_21_duplicate_ack_does_not_overwrite) ... [auth] 登录成功 139****0021（family）
+test_22_concurrent_ack_only_one_wins (__main__.SafetyFlow.test_22_concurrent_ack_only_one_wins) ... [auth] 登录成功 139****0024（family）
+test_23_close_requires_result_and_ack_after_close_rejected (__main__.SafetyFlow.test_23_close_requires_result_and_ack_after_close_rejected) ... [auth] 登录成功 139****0025（family）
+test_24_ack_timeout_marks_pending_upgrade_without_claiming_notified (__main__.SafetyFlow.test_24_ack_timeout_marks_pending_upgrade_without_claiming_notified) ... [auth] 登录成功 139****0026（family）
+test_25_acked_alert_is_not_marked_timeout (__main__.SafetyFlow.test_25_acked_alert_is_not_marked_timeout) ... [auth] 登录成功 139****0027（family）
+test_26_ack_unauthorized_rejected (__main__.SafetyFlow.test_26_ack_unauthorized_rejected) ... [auth] 登录成功 139****0028（family）
+test_30_capabilities_endpoint_reports_unavailable_channels (__main__.SafetyFlow.test_30_capabilities_endpoint_reports_unavailable_channels) ... ok
+test_31_sos_delivery_is_inapp_only_and_has_no_false_claims (__main__.SafetyFlow.test_31_sos_delivery_is_inapp_only_and_has_no_false_claims) ... [auth] 登录成功 139****0031（family）
+test_32_ai_replies_grounded_in_database_state (__main__.SafetyFlow.test_32_ai_replies_grounded_in_database_state) ... [auth] 登录成功 139****0032（family）
+test_33_no_unfounded_claim_strings_in_app_code (__main__.SafetyFlow.test_33_no_unfounded_claim_strings_in_app_code) ... D:\AI语音养老服务助手\tests\test_safety.py:433: ResourceWarning: unclosed file <_io.TextIOWrapper name='D:\\AI语音养老服务助手\\app\\ai.py' mode='r' encoding='utf-8'>
+Ran 17 tests in 21.446s
+OK

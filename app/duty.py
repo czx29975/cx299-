@@ -184,14 +184,14 @@ def _rule_plan(alert):
             "risk": "medium", "steps": ["核对今日用药计划", "给老人补发一次提醒", "通知家属回电确认"],
             "message_to_elder": "到点该吃药了，吃完跟我说一声。",
             "message_to_family": "老人这顿药还没确认，请回电提醒一下。",
-            "on_site": False, "close": True, "close_note": "已补发提醒并通知家属，用药记录已归档",
+            "on_site": False, "close": True, "close_note": "用药提醒已记录，相关页面可见（仅系统内，未外呼）",
         }
     if src == "symptom":
         return {
             "risk": "medium", "steps": ["记录症状原文", "通知家属回电", "持续不适建议联系家庭医生"],
             "message_to_elder": "记下了，已经告诉家人，他们待会儿给您回电话。",
             "message_to_family": "老人说不舒服，请回电问一下具体情况。",
-            "on_site": False, "close": True, "close_note": "症状已记录并通知家属",
+            "on_site": False, "close": True, "close_note": "症状已记录，家属页面可见（仅系统内，未外呼）",
         }
     if src == "inactive":
         return {
@@ -249,14 +249,14 @@ def handle(alert):
     if plan["message_to_elder"]:
         service.add_message(alert["elder_id"], AI_USER, plan["message_to_elder"])
         service.add_event(aid, "已给老人留言：" + plan["message_to_elder"], AI_NAME)
-        notified.append("elder")
+        notified.append("elder_message")
     if plan["message_to_family"]:
         service.add_message(alert["elder_id"], AI_USER, plan["message_to_family"])
-        service.add_event(aid, "已通知家属：" + plan["message_to_family"], AI_NAME)
-        notified.append("family")
+        service.add_event(aid, "给家属的留言（仅系统内可见）：" + plan["message_to_family"], AI_NAME)
+        notified.append("family_message")
 
     if plan["on_site"] or alert["level"] == "sos":
-        service.escalate_alert(aid, "AI 值守已同步社区值班，需要真人跟进（不能由系统代替上门）")
+        service.escalate_alert(aid, "AI 值守已标记为待真人跟进（不能由系统代替上门，是否联系到人以召援记录为准）")
 
     closed = False
     if plan["close"]:

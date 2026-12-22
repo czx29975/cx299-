@@ -335,9 +335,9 @@
       '<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="sosTitle">' +
         '<h2 id="sosTitle">正在准备求助</h2>' +
         '<div class="modal-body">' +
-          '<p>倒计时结束后，会立刻通知家人和社区值班。</p>' +
+          '<p>倒计时结束后会提交求助，家属和社区登录系统后能看到。</p>' +
           '<p style="font-size:2.6rem;font-weight:700;text-align:center;color:var(--danger);margin:.6rem 0" id="cd">3</p>' +
-          '<p class="small muted">按错了就点下面的取消，不会通知任何人。</p>' +
+          '<p class="small muted">按错了就点下面的取消，不会提交求助。</p>' +
         '</div>' +
         '<div class="modal-actions"><button class="btn btn-ghost btn-lg" id="cancelSos" type="button">取消</button></div>' +
       '</div>';
@@ -355,32 +355,51 @@
     back.querySelector('#cancelSos').addEventListener('click', function () {
       clearInterval(timer);
       back.remove();
-      toast('已取消，没有通知任何人');
+      toast('已取消，没有提交求助');
     });
   }
 
   async function fireSOS(reason) {
     reason = reason || '老人按下求助按钮';
-    try {
-      var r = await API.post('/api/sos', { reason: reason });
-      speak('别着急，我这就叫人。您先坐着别动。');
-      var back = document.createElement('div');
-      back.className = 'backdrop';
-      back.innerHTML =
-        '<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="okTitle">' +
-          '<h2 id="okTitle">已经在叫人了</h2>' +
-          '<div class="modal-body">' +
-            '<p>家人和社区值班都收到了。编号 <b>#' + r.alert_id + '</b>。</p>' +
-            '<p class="small muted">如果 60 秒内没人接单，系统会自动升级提醒；3 分钟未到场会建议转 120。</p>' +
-            '<p class="small muted">这个页面会一直显示，等他们联系您。</p>' +
-          '</div>' +
-          '<div class="modal-actions"><button class="btn btn-primary btn-lg" type="button" id="okClose">我知道了</button></div>' +
-        '</div>';
-      document.body.appendChild(back);
-      back.querySelector('#okClose').addEventListener('click', function () { back.remove(); });
-    } catch (err) {
-      toast(err.message || '求助发送失败，请直接打电话给家人', 'err');
+    if (navigator.onLine === false) {
+      // 断网：请求根本发不出去，绝不显示"已发送"
+      toast('网络断了，求助没有发出去。请直接拨打 120 或家人电话', 'err');
+      return;
     }
+    var r;
+    try {
+      r = await API.post('/api/sos', { reason: reason });
+    } catch (err) {
+      // 只有服务端确认收到才算发出；失败必须明确告诉老人没发出去
+      toast('求助没发出去，请再按一次，或直接拨打 120 / 家人电话', 'err');
+      return;
+    }
+    if (!r || !r.alert_id) {
+      toast('求助没发出去，请再按一次，或直接拨打 120 / 家人电话', 'err');
+      return;
+    }
+    var ch = (r.delivery && r.delivery.channels) || {};
+    var off = [];
+    if (!ch.sms) { off.push('短信'); }
+    if (!ch.voice) { off.push('电话'); }
+    if (!ch.wecom) { off.push('企业微信'); }
+    var line = (off.length ? (off.join('、') + '还没接入，系统不会自动发短信或打电话；') : '') +
+      '家属和社区打开系统就能看到这张工单，是否有人接单以工单状态为准。';
+    speak('已经记下您的求助，您先坐着别动。');
+    var back = document.createElement('div');
+    back.className = 'backdrop';
+    back.innerHTML =
+      '<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="okTitle">' +
+        '<h2 id="okTitle">求助已提交（编号 #' + r.alert_id + '）</h2>' +
+        '<div class="modal-body">' +
+          '<p>系统里已经生成工单。</p>' +
+          '<p class="small muted">' + line + '</p>' +
+          '<p class="small muted">请保持这个页面开着，有人接单后这里会更新。</p>' +
+        '</div>' +
+        '<div class="modal-actions"><button class="btn btn-primary btn-lg" type="button" id="okClose">我知道了</button></div>' +
+      '</div>';
+    document.body.appendChild(back);
+    back.querySelector('#okClose').addEventListener('click', function () { back.remove(); });
   }
 
   $('#sosBtn').addEventListener('click', startSOS);

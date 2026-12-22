@@ -354,6 +354,21 @@ class Handler(BaseHTTPRequestHandler):
             u = self.need()
             return self.json({"ok": True, "user": u})
 
+        if path == "/api/capabilities":
+            self.need()
+            c = notify_tasks.capability()
+            labels = {"inapp": "系统内告警", "sms": "短信", "voice": "语音电话", "wecom": "企业微信"}
+            missing = [labels[k] for k in ("sms", "voice", "wecom") if not c.get(k)]
+            channels = {k: {"available": bool(c.get(k)), "label": labels[k]}
+                        for k in ("inapp", "sms", "voice", "wecom")}
+            external = any(c.get(k) for k in ("sms", "voice", "wecom"))
+            notice = ("当前外部通知通道均已接入" if not missing else
+                      "%s 均未配置：当前只能在系统内提示，相关人登录后才能看到，不会自动发送短信或拨打电话。"
+                      % "、".join(missing))
+            return self.json({"ok": True, "channels": channels,
+                              "delivery_mode": "full" if all(c.get(k) for k in ("sms", "voice", "wecom"))
+                              else ("partial" if external else "inapp_only"),
+                              "notice": notice})
         if path == "/api/llm/status":
             self.need(("community", "admin"))
             return self.json({"ok": True, **ai.status()})

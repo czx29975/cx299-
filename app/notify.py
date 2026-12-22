@@ -327,7 +327,7 @@ def sms_alert_async(alert_id, elder_id, title, detail=""):
             except Exception as ex:
                 res = {"ok": False, "error": str(ex)[:120]}
             _log(alert_id, "sms", (r["phone"] or "")[-4:], res.get("ok"),
-                 "200" if res.get("ok") else "fail", res.get("error") or "已送达")
+                 "200" if res.get("ok") else "fail", res.get("error") or "网关返回成功（不代表对方已读）")
     threading.Thread(target=run, name="anyu-sms", daemon=True).start()
 
 
