@@ -27,10 +27,11 @@ import sms
 import duty
 import jobs
 try:
-    import net_info            # 线上地址常量集中在这里（含分享码时由环境变量注入）
+    import net_info            # 线上地址常量集中在这里（完整链接含分享码，可用环境变量覆盖）
 except Exception:              # 上线包里没带这个文件时也不影响启动
     class _NetInfo:
-        ONLINE_URL = os.environ.get("ANYU_ONLINE_URL") or ""
+        ONLINE_URL = (os.environ.get("ANYU_ONLINE_URL")
+                      or "https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH")
     net_info = _NetInfo()
 import service
 
@@ -1175,7 +1176,7 @@ def main():
     if getattr(net_info, "ONLINE_URL", ""):
         log("  线上：  %s" % net_info.ONLINE_URL)
     else:
-        log("  线上：  未配置（设置环境变量 ANYU_ONLINE_URL 或 ANYU_SHARE_CODE 后显示）")
+        log("  线上：  未配置")
     log("  本机：  http://127.0.0.1:%d/" % http_port)
     for ip in ips:
         log("  局域网：http://%s:%d/" % (ip, http_port))

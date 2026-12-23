@@ -66,7 +66,7 @@
     <Box style={{ gap: 6 }}>
       <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>现在就能打开</Text>
       <Text style={{ fontSize: 18, color: '#C9A96E', letterSpacing: 0.5 }}>
-        anyu-elder-care.app.workbuddy.host
+        anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH
       </Text>
     </Box>
     <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>安语 · 2026</Text>

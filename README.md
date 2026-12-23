@@ -30,11 +30,13 @@
 
 ### 线上直接用（推荐，任何设备都能开）
 
-浏览器打开部署方提供的**完整线上访问链接**（形如 `https://anyu-elder-care.app.workbuddy.host/?sharecode=<分享码>`）。
+浏览器打开**完整线上访问链接**（含分享码，原样保留）：
 
-> **本仓库不保存分享码。** 链接末尾的 `?sharecode=...` 是托管平台的访问门禁，**少了它一定打不开**（会显示“链接不完整”）。需要让启动窗口显示线上地址时，用环境变量注入（只在本机设置，不要提交）：
+**<https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH>**
+
+> 链接末尾的 `?sharecode=...` 是托管平台的访问门禁，**少了它一定打不开**（会显示“链接不完整”）；转发时请完整复制整条链接，不要只复制域名。启动窗口默认打印的就是这条完整链接；换链接时可用环境变量覆盖：
 >
-> - `ANYU_ONLINE_URL`：完整地址，如 `https://anyu-elder-care.app.workbuddy.host/?sharecode=<分享码>`；
+> - `ANYU_ONLINE_URL`：完整地址，如 `https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH`；
 > - 或 `ANYU_SHARE_CODE`：只给分享码，域名默认 `https://anyu-elder-care.app.workbuddy.host/`；
 > - 设置方法：cmd 里 `set ANYU_SHARE_CODE=你的分享码`（当前窗口有效），或到「系统环境变量」里新增同名变量。
 
@@ -68,9 +70,9 @@
 
 ## 一之二、注册与登录（短信验证，挡住虚拟号码）
 
-线上访问地址和分享码请从服务端配置获取；本 README 不保存可直接访问的分享码。｜ 本机：<http://127.0.0.1:8080/login.html>
+线上访问地址：<https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH>｜ 本机：<http://127.0.0.1:8080/login.html>
 
-（线上链接必须带分享码；只填域名会提示“链接不完整”。）
+（线上链接必须带分享码；只填域名会提示“链接不完整”；完整链接：<https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH>）
 
 登录页有两个方式：**密码登录**和**短信验证码登录**；右上角可以进 **注册**、**忘记密码**。
 （线上实例在配好短信网关之前，短信那条路会提示"未接入网关"，用密码登录即可。）
@@ -174,7 +176,7 @@ python set_llm.py --clear                        # 退回内置指令
 
 ## 三、访问地址与线上更新
 
-> 只是想让别人能用？请把部署方提供的完整线上访问链接发给对方；如果启用了分享码，不要把它提交到仓库。
+> 只是想让别人能用？请把完整线上访问链接发给对方（含分享码，原样保留）：<https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH>。
 
 本机模式（双击 `启动安语.cmd` 的那份）默认监听 `0.0.0.0`，**同一 WiFi 下的设备本来就能连**。打不开只有两个原因：防火墙没放行、或者你用的是 `127.0.0.1`（"本机专用"地址，别的机器永远打不开）。
 
@@ -205,7 +207,7 @@ cd app && python net_info.py
   手机  https://<电脑IP>:8443/
 ```
 
-> **不想折腾局域网？** 请使用部署方提供的完整线上访问链接；启用了分享码时，仓库文档不保存该链接。
+> **不想折腾局域网？** 直接用完整线上访问链接：<https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH>。
 
 - **`127.0.0.1` / `localhost` 只能在本机打开**，发给别人一定是打不开的；
 - **主机名那条**（`laptop-xxx`）在路由器重启、IP 变了以后还能用，Windows 局域网内可直接解析；
@@ -230,7 +232,7 @@ python make_cert.py
 3. 两台设备是不是同一个 WiFi，有没有开"访客网络 / AP 隔离"（公共 WiFi 常见）；
 4. 用 `https://主机名:8443/` 试试，绕开 IP 变化。
 
-线上地址 <https://anyu-elder-care.app.workbuddy.host/>（需带上部署方提供的分享码）不存在以上任何一个问题——它不在你的局域网里，也不需要你开机。如果那个能打开、本机这个打不开，就别在本机上折腾了，直接用线上。
+线上地址 <https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH> 不存在以上任何一个问题——它不在你的局域网里，也不需要你开机。如果那个能打开、本机这个打不开，就别在本机上折腾了，直接用线上。
 
 ### 兜底：临时隧道（不想用托管，也不想动防火墙）
 
@@ -446,15 +448,19 @@ AI语音养老服务助手/
 
 **把它传到 GitHub 后，点开链接是 404 / 白屏 / 登录一直转圈**
 GitHub Pages 只能托管静态文件，而这套系统要跑 Python：登录、工单、用药、短信码、外呼全部在 `app/server.py` 里。静态托管没有后端，`/api/*` 一律 404。
-- 想在浏览器里真的用它：使用部署方提供的完整线上访问链接；
+- 想在浏览器里真的用它：打开完整线上访问链接 <https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH>；
 - 想在自己电脑上跑：下载仓库 → 双击 `启动安语.cmd` → 打开 <http://127.0.0.1:8080/>；
 - 只想让人看界面：打开仓库里的 `website/index.html`（静态原型，数据是写死的，不是本系统）。
 仓库根目录的 `index.html` 就是给这种情况准备的说明页，GitHub Pages 打开首页会看到它，而不是 404。
 
 **线上地址打开提示"链接不完整" / 链接丢失**
-本仓库不保存分享码，向部署方获取完整链接。两种可能，先分清：
+完整访问链接（含分享码）已保留在仓库里。两种可能，先分清：
 
-1. **链接被截断**（最常见）：微信/QQ 转发时常把 `?sharecode=...` 丢掉，只留域名。完整地址必须是部署方给的、带 `?sharecode=<分享码>` 的那一条（分享码请向部署方索取，不要写进仓库）。
+1. **链接被截断**（最常见）：微信/QQ 转发时常把 `?sharecode=...` 丢掉，只留域名。完整地址必须是带 `?sharecode=...` 的那一条：
+
+```
+https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH
+```
 
 2. **应用下线了**：托管实例长时间没人访问会休眠/下线，这时**连完整链接也会提示"链接缺少必要信息"**。处理办法是重新发布一次——**分享链接和分享码都不变**，发布完立刻恢复。如果你自己没法发布，把这句话发给帮你部署的人即可。
 
@@ -508,7 +514,7 @@ GitHub Pages 只能托管静态文件，而这套系统要跑 Python：登录、
 ### 环境
 - Python 3.10+（实测 3.13.14），**仅标准库**，无 requirements.txt；SQLite 单文件；无 Redis/MQ/微服务/前端框架。
 - Windows / macOS / Linux 均可跑；数据默认在 `app/data/anyu.db`（可用 `ANYU_DB_PATH` 覆盖，测试即用此隔离临时库）。
-- 可选环境变量：`ANYU_ONLINE_URL` 或 `ANYU_SHARE_CODE`（仅本机注入分享码，源码/文档不留明文）、`ANYU_LLM_KEY`、`ANYU_LLM_BASE`、`ANYU_LLM_MODEL`、`ANYU_PORT`。
+- 可选环境变量：`ANYU_ONLINE_URL` 或 `ANYU_SHARE_CODE`（默认已内置完整线上链接 `https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH`，可用环境变量覆盖）、`ANYU_LLM_KEY`、`ANYU_LLM_BASE`、`ANYU_LLM_MODEL`、`ANYU_PORT`。
 
 ### 运行
 ```bash
@@ -530,7 +536,7 @@ python tests/test_schema_contract.py -v  # 6 项：Schema 契约、CHECK 约束�
 详见 `docs/THREE_NO_RULES.md`（已写入代码与测试）：
 1. **不虚报求助成功**：工单创建 ≠ 通知已发 ≠ 有人接单。短信/语音/企微未配置时任务为 `skipped`，界面/接口/文档都只说「系统内可见（不代表已查看/已有人接单）」；老人端只在服务端确认后显示「求助已提交」，断网/失败明确提示「没发出去」。
 2. **不让 AI 替代医疗与紧急责任**：不诊断/不开药/不调剂量；AI 不自动关闭 SOS、不代替人 ACK/到场/结案、不宣布老人安全；未签到只表示「未确认安全」。
-3. **不越权、不泄露、不破坏真实数据**：老人/家属仅能访问自己 `elder_id` 的数据（跨户 403/404）；审计不记密码/验证码/分享码/病情原文；提交排除数据库/证书/密钥/分享码；测试用临时库与虚构账号。
+3. **不越权、不泄露、不破坏真实数据**：老人/家属仅能访问自己 `elder_id` 的数据（跨户 403/404）；审计不记密码/验证码/分享码/病情原文；提交排除数据库/证书/密钥；既有线上完整链接（含分享码）原样保留；测试用临时库与虚构账号。
 
 ### 已知限制
 - 短信网关、语音外呼、企业微信 webhook、大模型 Key **均未配置**：`/api/capabilities` 返回 `delivery_mode=inapp_only`，页面顶部有「通知能力受限」横幅；相关通道的真实「成功送达」分支未经真实网关验证，只验证了「未配置/失败/重试耗尽」路径。

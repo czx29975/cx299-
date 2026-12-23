@@ -9,20 +9,19 @@ import sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
-# 线上地址只从环境变量读，源码里不留分享码：
-#   ANYU_ONLINE_URL   完整地址（如 https://xxx.app.workbuddy.host/）
-#   ANYU_SHARE_CODE   平台访问分享码，会自动拼成 ?sharecode=xxxx
-# 两个都不设时，只打印域名，不打印任何分享码。
+# 线上完整访问链接（含分享码，原样保留，打开即可用）。
+# 需要切换地址时可用环境变量覆盖：
+#   ANYU_ONLINE_URL   完整地址（含 sharecode）
+#   ANYU_SHARE_CODE   只给分享码，会拼到默认域名上
 ONLINE_BASE = "https://anyu-elder-care.app.workbuddy.host/"
+ONLINE_FULL = "https://anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH"
 
 
 def online_url():
     url = (os.environ.get("ANYU_ONLINE_URL") or "").strip()
     code = (os.environ.get("ANYU_SHARE_CODE") or "").strip()
-    if not url and not code:
-        return ""
     if not url:
-        url = ONLINE_BASE
+        url = ONLINE_FULL
     if code and "sharecode=" not in url:
         url += ("&" if "?" in url else "?") + "sharecode=" + code
     return url
@@ -68,7 +67,7 @@ def main():
         print("  线上地址（任何网络、任何设备都能开，不依赖这台电脑开机）：")
         print("    %s" % ONLINE_URL)
     else:
-        print("  线上地址：未配置（设置 ANYU_ONLINE_URL 或 ANYU_SHARE_CODE 后显示）")
+        print("  线上地址：未配置")
     print("")
     print("  这台电脑（只能自己用）：")
     print("    http://127.0.0.1:%d/" % http_port)

@@ -51,7 +51,7 @@
     <Box style={{ flexDirection: 'row', alignItems: 'center', gap: 24 }}>
       <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>2026 · 项目介绍</Text>
       <Box style={{ width: 28, height: 1, background: '#4A3C36' }} />
-      <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>anyu-elder-care.app.workbuddy.host</Text>
+      <Text style={{ fontSize: 14, color: '#8E8581', letterSpacing: 1 }}>anyu-elder-care.app.workbuddy.host/?sharecode=75HONQXAJH</Text>
     </Box>
 
   </Box>
