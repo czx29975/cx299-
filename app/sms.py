@@ -111,11 +111,7 @@ def check_phone(phone):
         return False, "%s 属于%s，不是个人手机号，收不到也接不了紧急电话" % (p, MACHINE_PREFIX[pre]), p
     if pre not in ALLOWED_PREFIX:
         return False, "号段 %s 不是有效的大陆手机号段，请核对后再填" % pre, p
-    tail = p[3:]
-    if len(set(tail)) == 1:
-        return False, "这个号码（尾号 %s）不像真实在用的手机号，请重新填写" % tail, p
-    if tail in ("12345678", "23456789", "01234567"):
-        return False, "这个号码（尾号 %s）不像真实在用的手机号，请重新填写" % tail, p
+    # 注：尾号全同、顺子号等「明显假号」规则已按演示需要移除，不再拦截。
     return True, "", p
 
 

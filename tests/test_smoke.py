@@ -367,6 +367,12 @@ class AnyuTestCase(unittest.TestCase):
         self.assertEqual(st, 400, js)
         self.assertIn("已经注册", js["error"])
 
+        # 演示号码规则：尾号全同/顺子号不再按「明显假号」拦截
+        for p in ("13800000000", "13811111111", "13812345678"):
+            ok, reason, norm = sms.check_phone(p)
+            self.assertTrue(ok, "%s 应被允许，却提示：%s" % (p, reason))
+            self.assertEqual(norm, p)
+
     # ------------------------------------------------------------------ 6
     def test_06_dev_code_only_loopback_and_tunnel_forces_public(self):
         # 纯函数层面
